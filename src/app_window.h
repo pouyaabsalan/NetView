@@ -4,6 +4,7 @@
 #include "ui_renderer.h"
 #include "startup_mgr.h"
 #include "firewall_mgr.h"
+#include "updater.h"
 #include <shellapi.h>
 
 namespace nv {
@@ -62,6 +63,8 @@ private:
 
     NetworkMonitor m_monitor;
     UiRenderer m_ui;
+    AppUpdater m_updater;
+    UpdateInfo m_updInfo;
     AppConfig m_cfg;
     TrafficSnapshot m_snap;
     UiRenderState m_uiState;
@@ -71,6 +74,7 @@ private:
     bool m_trayAdded = false;
     bool m_exiting = false;
     bool m_limitNotified = false;
+    bool m_updateNotified = false;
     bool m_quotaNonWlBlocked = false;
     bool m_quotaThrottled = false;
 };

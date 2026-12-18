@@ -23,9 +23,12 @@
 namespace nv {
 
 inline constexpr const wchar_t* kAppName       = L"NetView";
-inline constexpr const wchar_t* kAppVersion    = L"V 0.0.3";
-inline constexpr const wchar_t* kDeveloperName = L"Pouya Absalan";
+inline constexpr const wchar_t* kAppVersion    = L"V 0.0.4";
+inline constexpr const wchar_t* kDeveloperName = L"PouyaDev (Pouya Absalan)";
 inline constexpr const wchar_t* kGitHubUrl     = L"https://github.com/pouyaabsalan/NetView";
+inline constexpr const wchar_t* kTelegramUrl   = L"https://t.me/pouyaabsalandev";
+inline constexpr const wchar_t* kCopyrightEn   = L"© 2026 PouyaDev (Pouya Absalan). All rights reserved.";
+inline constexpr const wchar_t* kCopyrightFa   = L"© ۲۰۲۶ PouyaDev (پویا آبسالان). تمامی حقوق محفوظ است.";
 
 struct Color {
     float r, g, b, a;
@@ -68,7 +71,8 @@ enum class Page : int {
     Limits    = 2,
     History   = 3,
     Settings  = 4,
-    About     = 5
+    Updates   = 5,
+    About     = 6
 };
 
 enum class AppFilter : int {
@@ -390,6 +394,40 @@ inline std::wstring ResolveDataDirectory(bool preferPortable = true) {
     return fallback;
 }
 
+inline void MigratePreviousDataIfNeeded(const std::wstring& targetDataDir) {
+    if (GetFileAttributesW((targetDataDir + L"\\usage_history.tsv").c_str()) != INVALID_FILE_ATTRIBUTES) {
+        return; // Already has data
+    }
+    std::vector<std::wstring> candidates;
+    std::wstring exeDir = GetExeDirectory();
+    auto parentPos = exeDir.find_last_of(L"\\/");
+    if (parentPos != std::wstring::npos) {
+        std::wstring parent = exeDir.substr(0, parentPos);
+        candidates.push_back(parent + L"\\V 0.0.3\\data");
+        candidates.push_back(parent + L"\\V 0.0.2\\data");
+        candidates.push_back(parent + L"\\V 0.0.1\\data");
+    }
+    wchar_t appData[MAX_PATH]{};
+    if (GetEnvironmentVariableW(L"LOCALAPPDATA", appData, MAX_PATH) > 0) {
+        candidates.push_back(std::wstring(appData) + L"\\NetView\\data");
+        candidates.push_back(std::wstring(appData) + L"\\NetViwe\\data");
+    }
+    const wchar_t* files[4] = {L"usage_history.tsv", L"app_history.tsv", L"rules.tsv", L"settings.ini"};
+    for (const auto& srcDir : candidates) {
+        if (srcDir == targetDataDir) continue;
+        if (GetFileAttributesW((srcDir + L"\\usage_history.tsv").c_str()) == INVALID_FILE_ATTRIBUTES) continue;
+        for (const wchar_t* f : files) {
+            std::wstring src = srcDir + L"\\" + f;
+            std::wstring dst = targetDataDir + L"\\" + f;
+            if (GetFileAttributesW(src.c_str()) != INVALID_FILE_ATTRIBUTES &&
+                GetFileAttributesW(dst.c_str()) == INVALID_FILE_ATTRIBUTES) {
+                CopyFileW(src.c_str(), dst.c_str(), TRUE);
+            }
+        }
+        break;
+    }
+}
+
 inline uint64_t GetQuotaUsedBytes(const AppConfig& cfg, const TrafficSnapshot& snap) {
     switch (cfg.quotaPeriod) {
         case QuotaPeriod::Daily:   return snap.todayRx + snap.todayTx;
@@ -424,6 +462,7 @@ struct Strings {
     const wchar_t* navLimits;
     const wchar_t* navHistory;
     const wchar_t* navSettings;
+    const wchar_t* navUpdates;
     const wchar_t* navAbout;
     const wchar_t* hideIp;
     const wchar_t* hotspotMode;
@@ -517,6 +556,20 @@ struct Strings {
     const wchar_t* aboutDev;
     const wchar_t* aboutVer;
     const wchar_t* aboutGithub;
+    const wchar_t* aboutTelegram;
+    const wchar_t* updTitle;
+    const wchar_t* updCurrent;
+    const wchar_t* updLatest;
+    const wchar_t* updChecking;
+    const wchar_t* updUpToDate;
+    const wchar_t* updAvailable;
+    const wchar_t* updDownloading;
+    const wchar_t* updReady;
+    const wchar_t* updError;
+    const wchar_t* updCheckBtn;
+    const wchar_t* updInstallBtn;
+    const wchar_t* updBanner;
+    const wchar_t* updDataKeepNote;
     const wchar_t* trayOpen;
     const wchar_t* trayWidget;
     const wchar_t* trayTaskbar;
@@ -544,7 +597,8 @@ inline const Strings& GetStrings(Lang lang) {
         L"محدودیت و سهمیه مصرف",
         L"تاریخچه و خروجی",
         L"تنظیمات",
-        L"درباره / گیت‌هاب",
+        L"بروزرسانی",
+        L"درباره / ارتباط",
         L"مخفی‌سازی IP",
         L"حالت هات‌اسپات / اینترنت محدود",
         L"مسدودسازی سرویس‌های پس‌زمینه ویندوز (آپدیت، DoSvc، BITS) بدون دست زدن به برنامه‌های منتخب",
@@ -633,10 +687,24 @@ inline const Strings& GetStrings(Lang lang) {
         L"سقف دانلود (KB/s - صفر = آزاد):",
         L"سقف آپلود (KB/s - صفر = آزاد):",
         L"نکته: برای اعمال محدودیت سرعت یا بلاک فوری، دسترسی ادمین لازم است.",
-        L"NetView یک پایشگر فوق‌سبک شبکه برای ویندوز است که مصرف لحظه‌ای برنامه‌ها و سرویس‌ها، لیست منتخب (Watchlist)، کنترل سرعت و بلاک فوری، پایش پینگ و نمایشگر سفارشی کنار ساعت را ارائه می‌دهد.",
+        L"NetView یک نرم‌افزار سبک و بومی برای ویندوز جهت پایش لحظه‌ای سرعت اینترنت، شناسایی برنامه‌ها و سرویس‌های پرمصرف، مدیریت لیست منتخب (Watchlist)، اعمال محدودیت سرعت یا مسدودسازی فوری برنامه‌ها، سهمیه‌بندی مصرف، پایش وضعیت پینگ و نمایشگر سفارشی کنار ساعت است.",
         L"توسعه‌دهنده:",
         L"نسخه:",
-        L"صفحه گیت‌هاب (GitHub)",
+        L"گیت‌هاب (GitHub)",
+        L"کانال تلگرام",
+        L"بروزرسانی نرم‌افزار NetView",
+        L"نسخه فعلی نصب‌شده:",
+        L"آخرین نسخه در گیت‌هاب:",
+        L"در حال بررسی نسخه جدید از گیت‌هاب...",
+        L"شما از آخرین نسخه استفاده می‌کنید.",
+        L"نسخه جدید آماده دانلود و نصب است!",
+        L"در حال دانلود نسخه جدید:",
+        L"دانلود کامل شد؛ در حال جایگزینی و اجرای نسخه جدید...",
+        L"خطا در برقراری ارتباط با گیت‌هاب. اتصال اینترنت را بررسی کنید.",
+        L"بررسی بروزرسانی",
+        L"دانلود و بروزرسانی",
+        L"نسخه جدید منتشر شد! برای بروزرسانی کلیک کنید",
+        L"تمام تنظیمات و آمار مصرفی قبلی شما در نسخه جدید حفظ و منتقل می‌شود.",
         L"باز کردن NetView",
         L"نمایش / مخفی ویجت دسکتاپ",
         L"نمایش / مخفی نمایشگر کنار ساعت",
@@ -662,7 +730,8 @@ inline const Strings& GetStrings(Lang lang) {
         L"Limits & Quotas",
         L"History & Export",
         L"Settings",
-        L"About / GitHub",
+        L"Updates",
+        L"About",
         L"Hide IP",
         L"Metered / Hotspot Mode",
         L"Automatically blocks heavy Windows background services (Update, DoSvc, BITS) while keeping Watchlist apps untouched",
@@ -751,10 +820,24 @@ inline const Strings& GetStrings(Lang lang) {
         L"Download Cap (KB/s, 0 = unlimited):",
         L"Upload Cap (KB/s, 0 = unlimited):",
         L"Note: Admin privileges are required for active throttling and blocking.",
-        L"NetView is an ultra-lightweight Windows network monitor featuring per-app ETW tracking, Watchlist monitoring, instant firewall blocking & speed caps, live ping diagnostics, and a customizable taskbar readout.",
+        L"NetView is a lightweight native Windows network monitor for tracking real-time bandwidth, identifying heavy apps and services, managing a Watchlist, enforcing per-app speed caps or firewall blocks, tracking data quotas, monitoring Ping health, and customizing a taskbar readout.",
         L"Developer:",
         L"Version:",
-        L"Open GitHub Repository",
+        L"GitHub",
+        L"Telegram Channel",
+        L"NetView Software Updates",
+        L"Current Version:",
+        L"Latest on GitHub:",
+        L"Checking GitHub Releases for updates...",
+        L"You are running the latest version.",
+        L"A new version is available for download!",
+        L"Downloading update:",
+        L"Download complete; applying update and restarting...",
+        L"Could not reach GitHub Releases. Check your connection.",
+        L"Check for Updates",
+        L"Download & Update",
+        L"New version available! Click to update",
+        L"All your previous usage history and settings are preserved automatically.",
         L"Open NetView",
         L"Toggle Desktop Widget",
         L"Toggle Taskbar Readout",

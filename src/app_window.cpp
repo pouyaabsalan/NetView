@@ -6,40 +6,15 @@
 
 namespace nv {
 
-static UINT GetDpiForWindowSafe(HWND hwnd) {
-    HMODULE u32 = GetModuleHandleW(L"user32.dll");
-    if (u32 && hwnd) {
-        using Fn = UINT(WINAPI*)(HWND);
-        auto fn = reinterpret_cast<Fn>(reinterpret_cast<void*>(GetProcAddress(u32, "GetDpiForWindow")));
-        if (fn) { UINT d = fn(hwnd); if (d > 0) return d; }
-    }
-    HDC hdc = GetDC(hwnd);
-    UINT dpi = hdc ? static_cast<UINT>(GetDeviceCaps(hdc, LOGPIXELSX)) : 96;
-    if (hdc) ReleaseDC(hwnd, hdc);
-    return dpi ? dpi : 96;
-}
-
-static UINT GetDpiForSystemSafe() {
-    HMODULE u32 = GetModuleHandleW(L"user32.dll");
-    if (u32) {
-        using Fn = UINT(WINAPI*)();
-        auto fn = reinterpret_cast<Fn>(reinterpret_cast<void*>(GetProcAddress(u32, "GetDpiForSystem")));
-        if (fn) { UINT d = fn(); if (d > 0) return d; }
-    }
-    HDC hdc = GetDC(nullptr);
-    UINT dpi = hdc ? static_cast<UINT>(GetDeviceCaps(hdc, LOGPIXELSX)) : 96;
-    if (hdc) ReleaseDC(nullptr, hdc);
-    return dpi ? dpi : 96;
-}
-
 static const wchar_t* kMainClass    = L"NetViewMainWndClass";
 static const wchar_t* kWidgetClass  = L"NetViewWidgetWndClass";
 static const wchar_t* kTaskbarClass = L"NetViewTaskbarWndClass";
 static const UINT WM_TRAYICON       = WM_APP + 101;
 static const UINT WM_SHOW_MAIN      = WM_APP + 102;
-static const UINT_PTR kTimerTick    = 1;
-static const UINT_PTR kTimerDrawer  = 2;
-static const int kHotkeyId          = 0x4E56;
+static const UINT_PTR kTimerTick        = 1;
+static const UINT_PTR kTimerDrawer      = 2;
+static const UINT_PTR kTimerUpdateCheck = 3;
+static const int kHotkeyId              = 0x4E56;
 
 enum MenuCmd {
     CMD_OPEN = 1001,
@@ -67,6 +42,7 @@ bool AppWindow::Initialize(HINSTANCE hInst, bool /*isStartupLaunch*/, bool start
     if (!m_ui.InitFactory()) return false;
 
     std::wstring dataDir = ResolveDataDirectory(true);
+    MigratePreviousDataIfNeeded(dataDir);
     bool firstRun = (GetFileAttributesW((dataDir + L"\\settings.ini").c_str()) == INVALID_FILE_ATTRIBUTES);
 
     m_monitor.Initialize(dataDir);
@@ -100,7 +76,9 @@ bool AppWindow::Initialize(HINSTANCE hInst, bool /*isStartupLaunch*/, bool start
     if (!startMinimized) ShowMainWindow();
     UpdateWidgetVisibility();
 
+    m_updater.SetNotifyWindow(m_mainHwnd);
     SetTimer(m_mainHwnd, kTimerTick, 1000, nullptr);
+    SetTimer(m_mainHwnd, kTimerUpdateCheck, 3000, nullptr);
     return true;
 }
 
@@ -196,17 +174,17 @@ void AppWindow::CreateMainHwnd() {
     wc.lpszClassName = kMainClass;
     RegisterClassExW(&wc);
 
-    UINT dpi = GetDpiForSystemSafe();
-    int w = MulDiv(452, dpi, 96);
-    int h = MulDiv(720, dpi, 96);
+    auto dpiSz = m_ui.GetTargetDpi(nullptr);
+    int w = MulDiv(452, static_cast<int>(dpiSz.width), 96);
+    int h = MulDiv(720, static_cast<int>(dpiSz.height), 96);
     RECT wa{}; SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
     int x = wa.left + ((wa.right - wa.left) - w) / 2;
     int y = wa.top + ((wa.bottom - wa.top) - h) / 2;
 
-    m_mainHwnd = CreateWindowExW(WS_EX_APPWINDOW, kMainClass, L"NetView V 0.0.3",
+    m_mainHwnd = CreateWindowExW(WS_EX_APPWINDOW, kMainClass, L"NetView V 0.0.4",
                                  WS_POPUP | WS_MINIMIZEBOX | WS_SYSMENU,
                                  x, y, w, h, nullptr, nullptr, m_hInst, this);
-    ApplyWindowRounding(m_mainHwnd, MulDiv(14, dpi, 96));
+    ApplyWindowRounding(m_mainHwnd, MulDiv(14, static_cast<int>(dpiSz.width), 96));
 }
 
 void AppWindow::CreateWidgetHwnd() {
@@ -220,15 +198,15 @@ void AppWindow::CreateWidgetHwnd() {
     wc.lpszClassName = kWidgetClass;
     RegisterClassExW(&wc);
 
-    UINT dpi = GetDpiForSystemSafe();
-    int w = MulDiv(284, dpi, 96);
-    int h = MulDiv(80, dpi, 96);
+    auto dpiSz = m_ui.GetTargetDpi(nullptr);
+    int w = MulDiv(284, static_cast<int>(dpiSz.width), 96);
+    int h = MulDiv(80, static_cast<int>(dpiSz.height), 96);
     DWORD exStyle = WS_EX_TOOLWINDOW | WS_EX_LAYERED | (m_cfg.widgetTopMost ? WS_EX_TOPMOST : 0);
     m_widgetHwnd = CreateWindowExW(exStyle, kWidgetClass, L"NetView Widget", WS_POPUP,
                                    0, 0, w, h, nullptr, nullptr, m_hInst, this);
     SetLayeredWindowAttributes(m_widgetHwnd, 0, static_cast<BYTE>(m_cfg.widgetOpacity), LWA_ALPHA);
     PositionWidgetDefault();
-    ApplyWindowRounding(m_widgetHwnd, MulDiv(14, dpi, 96));
+    ApplyWindowRounding(m_widgetHwnd, MulDiv(14, static_cast<int>(dpiSz.width), 96));
 }
 
 void AppWindow::CreateTaskbarHwnd() {
@@ -242,15 +220,15 @@ void AppWindow::CreateTaskbarHwnd() {
     wc.lpszClassName = kTaskbarClass;
     RegisterClassExW(&wc);
 
-    UINT dpi = GetDpiForSystemSafe();
-    int w = MulDiv(260, dpi, 96);
-    int h = MulDiv(36, dpi, 96);
+    auto dpiSz = m_ui.GetTargetDpi(nullptr);
+    int w = MulDiv(260, static_cast<int>(dpiSz.width), 96);
+    int h = MulDiv(36, static_cast<int>(dpiSz.height), 96);
     m_taskbarHwnd = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_LAYERED,
                                     kTaskbarClass, L"NetView Taskbar", WS_POPUP,
                                     0, 0, w, h, nullptr, nullptr, m_hInst, this);
     SetLayeredWindowAttributes(m_taskbarHwnd, 0, 245, LWA_ALPHA);
     PositionTaskbarWidget();
-    ApplyWindowRounding(m_taskbarHwnd, MulDiv(8, dpi, 96));
+    ApplyWindowRounding(m_taskbarHwnd, MulDiv(8, static_cast<int>(dpiSz.width), 96));
 }
 
 void AppWindow::PositionWidgetDefault() {
@@ -281,7 +259,8 @@ void AppWindow::PositionTaskbarWidget() {
     int trayH = trayR.bottom - trayR.top;
     if (trayH < 24) return;
 
-    UINT dpi = GetDpiForWindowSafe(hTray);
+    auto dpiSz = m_ui.GetTargetDpi(hTray);
+    UINT dpi = static_cast<UINT>(dpiSz.width);
     float dipW = m_ui.ComputeTaskbarWidthDip(m_snap, m_cfg);
     int w = MulDiv(static_cast<int>(dipW), dpi, 96);
     int h = std::max(MulDiv(28, dpi, 96), trayH - MulDiv(8, dpi, 96));
@@ -337,7 +316,7 @@ void AppWindow::AddTrayIcon() {
     nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     nid.uCallbackMessage = WM_TRAYICON;
     nid.hIcon = m_icon ? m_icon : LoadIconW(nullptr, IDI_APPLICATION);
-    wcscpy_s(nid.szTip, L"NetView V 0.0.3");
+    wcscpy_s(nid.szTip, L"NetView V 0.0.4");
     m_trayAdded = (Shell_NotifyIconW(NIM_ADD, &nid) == TRUE);
     UpdateTrayTooltip();
 }
@@ -497,8 +476,11 @@ void AppWindow::DoExport(bool isJson) {
 }
 
 D2D1_POINT_2F AppWindow::ClientToDip(HWND hwnd, int px, int py) {
-    UINT dpi = GetDpiForWindowSafe(hwnd);
-    return D2D1::Point2F(px * 96.0f / dpi, py * 96.0f / dpi);
+    RECT rc{}; GetClientRect(hwnd, &rc);
+    float cw = static_cast<float>(std::max(1L, rc.right - rc.left));
+    float ch = static_cast<float>(std::max(1L, rc.bottom - rc.top));
+    D2D1_SIZE_F dipSz = (hwnd == m_widgetHwnd) ? m_ui.GetWidgetDipSize(hwnd) : m_ui.GetMainDipSize(hwnd);
+    return D2D1::Point2F(px * dipSz.width / cw, py * dipSz.height / ch);
 }
 
 void AppWindow::HitTestMain(float dipX, float dipY, HitAction& outAct, int& outPay, std::wstring& outKey) {
@@ -793,8 +775,17 @@ void AppWindow::ExecuteAction(HitAction action, int payload, const std::wstring&
             m_monitor.SaveConfig(m_cfg);
             UpdateWidgetVisibility();
             break;
+        case HitAction::CheckUpdates:
+            m_updater.CheckForUpdatesAsync();
+            break;
+        case HitAction::DownloadUpdate:
+            m_updater.DownloadAndApplyAsync(m_cfg.portableMode);
+            break;
         case HitAction::OpenGitHub:
             ShellExecuteW(nullptr, L"open", kGitHubUrl, nullptr, nullptr, SW_SHOWNORMAL);
+            break;
+        case HitAction::OpenTelegram:
+            ShellExecuteW(nullptr, L"open", kTelegramUrl, nullptr, nullptr, SW_SHOWNORMAL);
             break;
         case HitAction::WidgetOpenMain:
             ShowMainWindow();
@@ -864,9 +855,27 @@ LRESULT AppWindow::HandleMainMsg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
 
+        case WM_UPDATE_STATUS:
+            m_updInfo = m_updater.GetInfo();
+            if (m_updInfo.state == UpdateState::Available && !m_updateNotified) {
+                m_updateNotified = true;
+                const Strings& S = GetStrings(m_cfg.lang);
+                std::wstring msg = std::wstring(L"V ") + m_updInfo.latestVersion + L" — " + S.updBanner;
+                ShowBalloon(S.updTitle, msg.c_str(), NIIF_INFO);
+            } else if (m_updInfo.state == UpdateState::ReadyToRestart) {
+                m_exiting = true;
+                DestroyWindow(hwnd);
+                return 0;
+            }
+            if (IsWindowVisible(hwnd)) InvalidateRect(hwnd, nullptr, FALSE);
+            return 0;
+
         case WM_TIMER:
             if (wp == kTimerTick) {
                 RefreshSnapshot();
+            } else if (wp == kTimerUpdateCheck) {
+                KillTimer(hwnd, kTimerUpdateCheck);
+                m_updater.CheckForUpdatesAsync();
             } else if (wp == kTimerDrawer) {
                 float target = m_uiState.drawerOpen ? 1.0f : 0.0f;
                 float diff = target - m_uiState.drawerProgress;
@@ -887,7 +896,7 @@ LRESULT AppWindow::HandleMainMsg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_PAINT: {
             PAINTSTRUCT ps{};
             BeginPaint(hwnd, &ps);
-            m_ui.RenderMain(hwnd, m_snap, m_cfg, m_uiState);
+            m_ui.RenderMain(hwnd, m_snap, m_cfg, m_uiState, m_updInfo);
             EndPaint(hwnd, &ps);
             return 0;
         }
@@ -1009,6 +1018,7 @@ LRESULT AppWindow::HandleMainMsg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             UnregisterHotKey(hwnd, kHotkeyId);
             KillTimer(hwnd, kTimerTick);
             KillTimer(hwnd, kTimerDrawer);
+            KillTimer(hwnd, kTimerUpdateCheck);
             RemoveTrayIcon();
             if (m_widgetHwnd) { DestroyWindow(m_widgetHwnd); m_widgetHwnd = nullptr; }
             if (m_taskbarHwnd) { DestroyWindow(m_taskbarHwnd); m_taskbarHwnd = nullptr; }

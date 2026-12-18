@@ -1,50 +1,60 @@
 # Changelog / تاریخچه تغییرات
 
-## V 0.0.3 — NetView
+## V 0.0.4
 ### English
-- **Brand Rename & UI Fixes**: Renamed from *NetViwe* to **NetView**, added vertical divider & clean spacing (`↓ DL | ↑ UL`) in summary cards, and added **Hide IP** privacy toggle (`•••.•••.•••.•••`).
-- **Collapsible Hamburger Drawer (`☰`)**: Slide-over navigation menu (Dashboard, Watchlist, Limits & Quotas, History & Export, Settings, About / GitHub) with quick privacy & Hotspot controls.
-- **Watchlist (Selected Apps Monitor)**: Pin (`★`) apps/services for dedicated live speed, sparkline, and totals, plus an `All | Watchlist` toggle on the floating mini-widget.
-- **Per-App Speed Limits & Instant Block**: Download/Upload KB/s token-bucket caps (`⚡`) and instant firewall block/unblock (`🔒`), plus 1-click **Metered / Hotspot Mode**.
-- **Data Usage Quotas & Reset Controls**: Daily / Weekly / Monthly / Custom quotas with Notify / Throttle / Block actions, per-card `↺` reset confirmations, and configurable hotkey.
-- **History & Export**: Daily / Weekly / Monthly per-app breakdowns with UTF-8 BOM CSV and JSON export.
-- **Connection & Ping Monitor + Customizable Taskbar Readout**: Native ICMP Ping monitor + customizable taskbar readout beside the clock (`Ping ms`, `Download`, `Upload`, `Data Used`).
+- **Built-in GitHub Releases Updater**: Automatically checks GitHub for new releases, notifies the user inside the app when an update is published, and downloads & installs the update upon user approval.
+- **Data Preservation & Migration**: Automatically keeps and migrates previous usage history, rules, Watchlist pins, and settings when upgrading from earlier versions.
+- **IP Privacy Eye Icon**: Added an interactive Eye icon directly next to the IP address to toggle IP visibility.
+- **Updated About Section**: Added software overview, copyright notice, and direct clickable GitHub and Telegram (`t.me/pouyaabsalandev`) icons.
 
 ### فارسی
-- **تغییر نام و بهبود ظاهر**: تغییر نام به **NetView**، فاصله‌گذاری استاندارد با جداکننده عمودی بین دانلود و آپلود و گزینه **مخفی‌سازی IP**.
-- **منوی همبرگری (`☰`)**: منوی کشویی شامل داشبورد، لیست منتخب، محدودیت و سهمیه، تاریخچه و خروجی، تنظیمات و درباره/گیت‌هاب.
-- **بخش Watchlist**: پایش اختصاصی برنامه‌های ستاره‌دار با نمودار مجزا و دکمه سوییچ روی ویجت شناور.
-- **لیمیت سرعت و بلاک فوری**: محدودسازی سرعت دانلود/آپلود و مسدودسازی فوری هر برنامه یا سرویس + حالت **هات‌اسپات**.
-- **سهمیه‌بندی و ریست شمارنده‌ها**: سهمیه روزانه/هفتگی/ماهانه/دلخواه، دکمه‌های ریست مجزا با پنجره تایید و کلید میانبر.
-- **تاریخچه و خروجی**: گزارش روزانه، هفتگی و ماهانه با خروجی CSV و JSON.
-- **پینگ و نمایشگر کنار ساعت**: پایش پینگ با دامنه/IP دلخواه و نمایشگر سفارشی کنار ساعت ویندوز.
+- **بخش بروزرسانی از گیت‌هاب**: بررسی خودکار و دستی نسخه جدید از گیت‌هاب، اطلاع‌رسانی داخل برنامه و دانلود و بروزرسانی با تایید کاربر.
+- **انتقال دیتای نسخه قبلی**: حفظ و انتقال خودکار تاریخچه مصرف، لیست منتخب و تنظیمات به نسخه جدید.
+- **آیکون چشم کنار IP**: نمایش یا مخفی‌سازی سریع آدرس IP با آیکون چشم کنار IP.
+- **تکمیل بخش درباره**: درج توضیحات نرم‌افزار، کپی‌رایت و آیکون‌های متصل به گیت‌هاب و کانال تلگرام (`t.me/pouyaabsalandev`).
 
 ---
 
-## V 0.0.2 — NetViwe
+## V 0.0.3
 ### English
-- **Since Install Counter & Reset**: Track total data used since installation with 1-click Reset to 0.
-- **System-Wide Data Limit & Cutoff**: Set custom MB/GB data limits with temporary automatic internet cutoff and Restore Internet button.
-- **Visual Limit Halos**: White text normally, green halo when limit is active, red halo when limit is reached.
-- **Windows 11 Taskbar Widget**: Docked live readout on the Windows 11 taskbar.
-- **Manual Usage Mode & About Tab**: Switch manually between Full System and Apps & Windows Update Only; added About section.
+- **Summary Spacing & Privacy**: Improved download/upload spacing with a vertical divider (`↓ DL | ↑ UL`) and added **Hide IP** privacy toggle.
+- **Collapsible Hamburger Drawer (`☰`)**: Slide-over navigation menu covering Dashboard, Watchlist, Limits & Quotas, History & Export, Settings, and About.
+- **Watchlist Monitor**: Star/pin apps or services for combined live speed, dedicated sparkline, and totals, plus an `All | Watchlist` toggle on the floating mini-widget.
+- **Per-App Speed Limits & Instant Block**: Individual download/upload KB/s speed caps, instant firewall blocking, and 1-click **Metered / Hotspot Mode**.
+- **Data Quotas & Resets**: Daily / Weekly / Monthly / Custom quotas, per-card reset confirmations, and configurable quick reset hotkey.
+- **History & Export**: Daily / Weekly / Monthly per-app breakdowns with CSV and JSON export.
+- **Ping Monitor & Taskbar Readout**: Custom ICMP Ping monitor + customizable taskbar readout next to the clock (`Ping ms`, `Download`, `Upload`, `Data Used`).
 
 ### فارسی
-- **شمارنده از زمان نصب و ریست صفر**: نمایش مجموع مصرف از زمان نصب و قابلیت ریست از صفر.
-- **لیمیت و قطع موقت اینترنت سیستم**: قطع خودکار اینترنت کل سیستم در سقف لیمیت به همراه پیغام هشدار و دکمه وصل مجدد.
-- **هاله سبز و قرمز وضعیت**: نوشته سفید در حالت عادی، هاله سبز در زمان تعریف لیمیت و هاله قرمز هنگام رسیدن به سقف.
-- **ویجت نوار استارت ویندوز ۱۱**: نمایش زنده سرعت و حجم روی نوار وظیفه ویندوز ۱۱.
-- **تفکیک دستی مصرف و بخش درباره**: انتخاب حالت کامل یا فقط برنامه‌ها و آپدیت ویندوز + بخش درباره نرم‌افزار.
+- اصلاح فاصله‌گذاری کارت‌های خلاصه با جداکننده عمودی و افزودن گزینه **مخفی‌سازی IP**.
+- منوی کشویی همبرگری (`☰`)، بخش اختصاصی **Watchlist** و سوییچ ویجت (`همه | منتخب`).
+- محدودسازی سرعت دانلود/آپلود، مسدودسازی فوری هر برنامه یا سرویس و حالت تک‌کلیکی **هات‌اسپات**.
+- سهمیه‌بندی روزانه/هفتگی/ماهانه/دلخواه، دکمه ریست مجزا با تاییدیه، کلید میانبر و خروجی **CSV** و **JSON**.
+- پایش پینگ با دامنه/IP دلخواه و نمایشگر سفارشی کنار ساعت ویندوز.
 
 ---
 
-## V 0.0.1 — NetViwe
+## V 0.0.2
 ### English
-- **Initial Release**: Ultra-lightweight C++20 / Direct2D Windows network monitor (~1.25 MB) with Windscribe-inspired UI.
-- **Per-App & Service Breakdown**: Real-time interface monitoring (`GetIfTable2`) and Kernel ETW per-process/service attribution (Windows Update, IDM, browsers).
-- **Floating Desktop Widget & Tray**: Draggable translucent mini-widget, System Tray integration, default Windows auto-start, EN/FA bilingual `Peyda` font UI, and single-file GUI installer.
+- **Since Install Counter & Reset**: Cumulative data usage tracking since installation with 1-click Reset to 0.
+- **System-Wide Limit & Cutoff**: Custom MB/GB limit with automatic temporary internet cutoff and Restore Internet control.
+- **Visual Limit Status Indicators**: White readout in normal mode, green glow when a limit is active, and red glow when reached.
+- **Taskbar Widget & Manual Usage Mode**: Taskbar widget, manual switch between Full System and Apps & Windows Update Only, and About tab.
 
 ### فارسی
-- **انتشار اولیه**: پایشگر فوق‌سبک مصرف اینترنت (~۱.۲۵ مگابایت) با ظاهر الهام‌گرفته از Windscribe.
-- **تشخیص مصرف برنامه‌ها و سرویس‌ها**: تفکیک مصرف دانلود منیجر، مرورگرها و سرویس‌های ویندوز مانند آپدیت ویندوز.
-- **ویجت شناور، استارت‌آپ و فونت پیدا**: ویجت دسکتاپ، اجرای خودکار هنگام روشن شدن ویندوز، پشتیبانی کامل فارسی/انگلیسی با فونت `Peyda` و نصاب تک‌فایل.
+- شمارنده مجموع مصرف از زمان نصب با دکمه ریست صفر.
+- لیمیت مصرف با قطع موقت اینترنت کل سیستم، پیغام هشدار و دکمه وصل مجدد.
+- تغییر هاله وضعیت (سفید عادی، سبز در محدودیت فعال، قرمز در سقف مصرف).
+- ویجت نوار وظیفه، تفکیک دستی مصرف و بخش درباره نرم‌افزار.
+
+---
+
+## V 0.0.1
+### English
+- **Core Bandwidth Monitor**: Real-time download/upload speed tracking, 60-second traffic graph, and per-app / Windows service attribution.
+- **Floating Widget & System Tray**: Movable desktop mini-widget with Always-on-Top support and System Tray controls.
+- **Bilingual Support & Auto-Start**: English & Persian UI, automatic Windows startup, and single-file GUI installer.
+
+### فارسی
+- پایشگر سبک سرعت اینترنت با نمودار زنده و تفکیک مصرف برنامه‌ها و سرویس‌های ویندوز.
+- ویجت شناور دسکتاپ، اجرای خودکار با ویندوز، رابط دوزبانه فارسی و انگلیسی و نصاب تک‌فایل.

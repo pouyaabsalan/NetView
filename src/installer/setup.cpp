@@ -166,6 +166,19 @@ static bool PerformInstall(HINSTANCE hInst, bool optFa, bool optAutoStart, bool 
     CopyFileW(selfPath, uninstExe.c_str(), FALSE);
 
     std::wstring cfgPath = dataDir + L"\\settings.ini";
+    // Migrate previous NetViwe data if NetView data is empty
+    if (GetFileAttributesW((dataDir + L"\\usage_history.tsv").c_str()) == INVALID_FILE_ATTRIBUTES) {
+        std::wstring oldData = localApp + L"\\NetViwe\\data";
+        const wchar_t* dfiles[4] = {L"usage_history.tsv", L"app_history.tsv", L"rules.tsv", L"settings.ini"};
+        for (const wchar_t* f : dfiles) {
+            std::wstring s = oldData + L"\\" + f;
+            std::wstring d = dataDir + L"\\" + f;
+            if (GetFileAttributesW(s.c_str()) != INVALID_FILE_ATTRIBUTES &&
+                GetFileAttributesW(d.c_str()) == INVALID_FILE_ATTRIBUTES) {
+                CopyFileW(s.c_str(), d.c_str(), TRUE);
+            }
+        }
+    }
     if (GetFileAttributesW(cfgPath.c_str()) == INVALID_FILE_ATTRIBUTES) {
         std::ofstream out(WideToUtf8(cfgPath).c_str(), std::ios::binary);
         if (out.is_open()) {
@@ -215,8 +228,8 @@ static bool PerformInstall(HINSTANCE hInst, bool optFa, bool optAutoStart, bool 
                            static_cast<DWORD>((val.size() + 1) * sizeof(wchar_t)));
         };
         setStr(L"DisplayName", L"NetView");
-        setStr(L"DisplayVersion", L"0.0.3");
-        setStr(L"Publisher", L"Pouya Absalan");
+        setStr(L"DisplayVersion", L"0.0.4");
+        setStr(L"Publisher", L"PouyaDev (Pouya Absalan)");
         setStr(L"DisplayIcon", targetExe);
         setStr(L"InstallLocation", installDir);
         setStr(L"UninstallString", L"\"" + uninstExe + L"\" /uninstall");
@@ -368,7 +381,7 @@ private:
         m_brush->SetColor(D2D1::ColorF(cBgHeader.r, cBgHeader.g, cBgHeader.b, 1.0f));
         m_rt->FillRectangle(D2D1::RectF(0, 0, W, 50), m_brush);
 
-        DrawStr(m_fa ? L"نصب آسان NetView (V 0.0.3)" : L"NetView V 0.0.3 Installer", m_fTitle,
+        DrawStr(m_fa ? L"نصب آسان NetView (V 0.0.4)" : L"NetView V 0.0.4 Installer", m_fTitle,
                 rtl ? D2D1::RectF(140, 8, W - pad, 42) : D2D1::RectF(pad, 8, W - 140, 42),
                 cText, rtl, DWRITE_TEXT_ALIGNMENT_LEADING);
 
@@ -495,7 +508,11 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     std::wstring args = cmdLine ? cmdLine : L"";
     if (args.find(L"/uninstall") != std::wstring::npos) { PerformUninstall(); CoUninitialize(); return 0; }
-    if (args.find(L"/silent") != std::wstring::npos) { bool ok = PerformInstall(hInst, true, true, true, false); CoUninitialize(); return ok ? 0 : 1; }
+    if (args.find(L"/silent") != std::wstring::npos) {
+        bool launch = (args.find(L"/launch") != std::wstring::npos);
+        bool ok = PerformInstall(hInst, true, true, true, launch);
+        CoUninitialize(); return ok ? 0 : 1;
+    }
     if (args.find(L"/doinstall") != std::wstring::npos) {
         int p1 = 1, p2 = 1, p3 = 1;
         swscanf_s(args.c_str(), L"/doinstall %d %d %d", &p1, &p2, &p3);

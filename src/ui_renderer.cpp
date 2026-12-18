@@ -81,6 +81,17 @@ bool UiRenderer::EnsureMainTarget(HWND hwnd) {
                                                     D2D1::HwndRenderTargetProperties(hwnd, sz), &m_mainRt))) return false;
     m_mainRt->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE);
     m_mainRt->CreateSolidColorBrush(ToD2D(Palette::White), &m_scratchBrush);
+    float dx = 96.0f, dy = 96.0f;
+    m_mainRt->GetDpi(&dx, &dy);
+    int wantW = MulDiv(452, static_cast<int>(dx), 96);
+    int wantH = MulDiv(720, static_cast<int>(dy), 96);
+    if ((rc.right - rc.left) != wantW || (rc.bottom - rc.top) != wantH) {
+        RECT wa{}; SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
+        int nx = wa.left + ((wa.right - wa.left) - wantW) / 2;
+        int ny = wa.top + ((wa.bottom - wa.top) - wantH) / 2;
+        SetWindowPos(hwnd, nullptr, nx, ny, wantW, wantH, SWP_NOZORDER | SWP_NOACTIVATE);
+        m_mainRt->Resize(D2D1::SizeU(wantW, wantH));
+    }
     return true;
 }
 void UiRenderer::ResizeMain(UINT width, UINT height) { if (m_mainRt) m_mainRt->Resize(D2D1::SizeU(std::max(1U, width), std::max(1U, height))); }
@@ -94,6 +105,14 @@ bool UiRenderer::EnsureWidgetTarget(HWND hwnd) {
                                                     D2D1::HwndRenderTargetProperties(hwnd, sz), &m_widgetRt))) return false;
     m_widgetRt->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE);
     m_widgetRt->CreateSolidColorBrush(ToD2D(Palette::White), &m_widgetBrush);
+    float dx = 96.0f, dy = 96.0f;
+    m_widgetRt->GetDpi(&dx, &dy);
+    int wantW = MulDiv(284, static_cast<int>(dx), 96);
+    int wantH = MulDiv(80, static_cast<int>(dy), 96);
+    if ((rc.right - rc.left) != wantW || (rc.bottom - rc.top) != wantH) {
+        SetWindowPos(hwnd, nullptr, 0, 0, wantW, wantH, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        m_widgetRt->Resize(D2D1::SizeU(wantW, wantH));
+    }
     return true;
 }
 void UiRenderer::ResizeWidget(UINT width, UINT height) { if (m_widgetRt) m_widgetRt->Resize(D2D1::SizeU(std::max(1U, width), std::max(1U, height))); }
@@ -111,6 +130,33 @@ bool UiRenderer::EnsureTaskbarTarget(HWND hwnd) {
 }
 void UiRenderer::ResizeTaskbar(UINT width, UINT height) { if (m_taskbarRt) m_taskbarRt->Resize(D2D1::SizeU(std::max(1U, width), std::max(1U, height))); }
 void UiRenderer::DiscardTaskbarTarget() { SafeRelease(m_taskbarBrush); SafeRelease(m_taskbarRt); }
+
+D2D1_SIZE_F UiRenderer::GetTargetDpi(HWND) {
+    float dx = 96.0f, dy = 96.0f;
+    if (m_mainRt) m_mainRt->GetDpi(&dx, &dy);
+    else if (m_d2dFactory) {
+        m_d2dFactory->ReloadSystemMetrics();
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+        m_d2dFactory->GetDesktopDpi(&dx, &dy);
+#pragma GCC diagnostic pop
+    }
+    return D2D1::SizeF(dx > 0 ? dx : 96.0f, dy > 0 ? dy : 96.0f);
+}
+
+D2D1_SIZE_F UiRenderer::GetMainDipSize(HWND hwnd) {
+    if (m_mainRt) return m_mainRt->GetSize();
+    RECT rc{}; GetClientRect(hwnd, &rc);
+    auto dpi = GetTargetDpi(hwnd);
+    return D2D1::SizeF((rc.right - rc.left) * 96.0f / dpi.width, (rc.bottom - rc.top) * 96.0f / dpi.height);
+}
+
+D2D1_SIZE_F UiRenderer::GetWidgetDipSize(HWND hwnd) {
+    if (m_widgetRt) return m_widgetRt->GetSize();
+    RECT rc{}; GetClientRect(hwnd, &rc);
+    auto dpi = GetTargetDpi(hwnd);
+    return D2D1::SizeF((rc.right - rc.left) * 96.0f / dpi.width, (rc.bottom - rc.top) * 96.0f / dpi.height);
+}
 
 ID2D1SolidColorBrush* UiRenderer::Brush(ID2D1HwndRenderTarget* rt, Color c) {
     ID2D1SolidColorBrush* b = m_scratchBrush;
@@ -259,6 +305,56 @@ void UiRenderer::DrawCheckbox(ID2D1HwndRenderTarget* rt, D2D1_RECT_F rect, bool 
     }
 }
 
+void UiRenderer::DrawEyeIcon(ID2D1HwndRenderTarget* rt, D2D1_RECT_F rect, bool hidden, bool hovered) {
+    float cx = (rect.left + rect.right) * 0.5f;
+    float cy = (rect.top + rect.bottom) * 0.5f;
+    if (hovered) {
+        rt->FillRoundedRectangle(RRect(rect.left, rect.top, rect.right, rect.bottom, 4.0f),
+                                 Brush(rt, Palette::BgElevated));
+    }
+    Color col = hidden ? Palette::Amber : (hovered ? Palette::Green : Palette::TextSecondary);
+    rt->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), 6.2f, 3.6f), Brush(rt, col), 1.3f);
+    rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), 2.0f, 2.0f), Brush(rt, col));
+    if (hidden) {
+        rt->DrawLine(D2D1::Point2F(cx - 5.5f, cy + 4.5f), D2D1::Point2F(cx + 5.5f, cy - 4.5f),
+                     Brush(rt, Palette::RedBright), 1.5f);
+    }
+}
+
+void UiRenderer::DrawTelegramIcon(ID2D1HwndRenderTarget* rt, D2D1_RECT_F rect, Color col) {
+    float cx = (rect.left + rect.right) * 0.5f;
+    float cy = (rect.top + rect.bottom) * 0.5f;
+    ID2D1PathGeometry* geo = nullptr;
+    if (SUCCEEDED(m_d2dFactory->CreatePathGeometry(&geo))) {
+        ID2D1GeometrySink* sink = nullptr;
+        if (SUCCEEDED(geo->Open(&sink))) {
+            sink->BeginFigure(D2D1::Point2F(cx - 7.0f, cy), D2D1_FIGURE_BEGIN_FILLED);
+            sink->AddLine(D2D1::Point2F(cx + 7.0f, cy - 5.5f));
+            sink->AddLine(D2D1::Point2F(cx + 4.0f, cy + 6.0f));
+            sink->AddLine(D2D1::Point2F(cx - 0.5f, cy + 2.0f));
+            sink->AddLine(D2D1::Point2F(cx - 3.0f, cy + 4.0f));
+            sink->AddLine(D2D1::Point2F(cx - 2.5f, cy + 0.5f));
+            sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+            sink->Close();
+        }
+        SafeRelease(sink);
+        rt->FillGeometry(geo, Brush(rt, col));
+        SafeRelease(geo);
+    }
+}
+
+void UiRenderer::DrawGitHubIcon(ID2D1HwndRenderTarget* rt, D2D1_RECT_F rect, Color col) {
+    float cx = (rect.left + rect.right) * 0.5f;
+    float cy = (rect.top + rect.bottom) * 0.5f;
+    rt->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), 7.5f, 7.5f), Brush(rt, col), 1.4f);
+    // Stylized commit/repo branch inside circle
+    rt->DrawLine(D2D1::Point2F(cx - 2.5f, cy - 3.5f), D2D1::Point2F(cx - 2.5f, cy + 3.5f), Brush(rt, col), 1.5f);
+    rt->DrawLine(D2D1::Point2F(cx - 2.5f, cy + 1.0f), D2D1::Point2F(cx + 2.5f, cy - 2.0f), Brush(rt, col), 1.4f);
+    rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx - 2.5f, cy - 3.5f), 1.8f, 1.8f), Brush(rt, col));
+    rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx + 2.5f, cy - 2.0f), 1.8f, 1.8f), Brush(rt, col));
+    rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx - 2.5f, cy + 3.5f), 1.8f, 1.8f), Brush(rt, col));
+}
+
 void UiRenderer::DrawAppRow(ID2D1HwndRenderTarget* rt, D2D1_RECT_F rr, const ProcessUsage& a,
                             uint64_t normDenom, const AppConfig& cfg, const Strings& S, bool rtl,
                             const UiRenderState& uiState, int rowIdx, std::vector<HitRegion>& hits) {
@@ -385,7 +481,8 @@ void UiRenderer::DrawAppRow(ID2D1HwndRenderTarget* rt, D2D1_RECT_F rr, const Pro
     }
 }
 
-void UiRenderer::RenderMain(HWND hwnd, const TrafficSnapshot& snap, const AppConfig& cfg, UiRenderState& uiState) {
+void UiRenderer::RenderMain(HWND hwnd, const TrafficSnapshot& snap, const AppConfig& cfg,
+                            UiRenderState& uiState, const UpdateInfo& updInfo) {
     if (!EnsureMainTarget(hwnd)) return;
 
     m_mainHits.clear();
@@ -435,6 +532,10 @@ void UiRenderer::RenderMain(HWND hwnd, const TrafficSnapshot& snap, const AppCon
     }
     DrawTextStr(m_mainRt, L"☰", m_fmtHeading, rHam, uiState.drawerOpen ? Palette::Green : Palette::White,
                 false, DWRITE_TEXT_ALIGNMENT_CENTER);
+    if (updInfo.state == UpdateState::Available) {
+        m_mainRt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(rHam.right - 4.0f, rHam.top + 5.0f), 3.5f, 3.5f),
+                              Brush(m_mainRt, Palette::Green));
+    }
     addHit(rHam, HitAction::ToggleDrawer);
 
     float brandX = rtl ? (rHam.left - 8.0f - 24.0f) : (rHam.right + 8.0f);
@@ -516,18 +617,24 @@ void UiRenderer::RenderMain(HWND hwnd, const TrafficSnapshot& snap, const AppCon
         : S.disconnected;
 
     if (rtl) {
-        DrawTextStr(m_mainRt, statusTxt, m_fmtTiny, {heroR.right - 135, heroR.top + 8, heroR.right - 12, heroR.top + 25},
+        DrawTextStr(m_mainRt, statusTxt, m_fmtTiny, {heroR.right - 130, heroR.top + 8, heroR.right - 12, heroR.top + 25},
                     statusCol, true, DWRITE_TEXT_ALIGNMENT_LEADING);
-        DrawTextStr(m_mainRt, pingTxt, m_fmtTiny, {heroR.right - 205, heroR.top + 8, heroR.right - 138, heroR.top + 25},
+        DrawTextStr(m_mainRt, pingTxt, m_fmtTiny, {heroR.right - 198, heroR.top + 8, heroR.right - 133, heroR.top + 25},
                     pingCol, false, DWRITE_TEXT_ALIGNMENT_CENTER);
-        DrawTextStr(m_mainRt, adapterStr, m_fmtTiny, {heroR.left + 12, heroR.top + 8, heroR.right - 208, heroR.top + 25},
+        D2D1_RECT_F eyeR = {heroR.left + 10, heroR.top + 7, heroR.left + 30, heroR.top + 25};
+        DrawEyeIcon(m_mainRt, eyeR, cfg.hideIp, isHov(HitAction::ToggleHideIp));
+        addHit(eyeR, HitAction::ToggleHideIp);
+        DrawTextStr(m_mainRt, adapterStr, m_fmtTiny, {eyeR.right + 4, heroR.top + 8, heroR.right - 201, heroR.top + 25},
                     Palette::TextSecondary, false, DWRITE_TEXT_ALIGNMENT_LEADING);
     } else {
-        DrawTextStr(m_mainRt, statusTxt, m_fmtTiny, {heroR.left + 12, heroR.top + 8, heroR.left + 135, heroR.top + 25},
+        DrawTextStr(m_mainRt, statusTxt, m_fmtTiny, {heroR.left + 12, heroR.top + 8, heroR.left + 130, heroR.top + 25},
                     statusCol, false, DWRITE_TEXT_ALIGNMENT_LEADING);
-        DrawTextStr(m_mainRt, pingTxt, m_fmtTiny, {heroR.left + 138, heroR.top + 8, heroR.left + 205, heroR.top + 25},
+        DrawTextStr(m_mainRt, pingTxt, m_fmtTiny, {heroR.left + 133, heroR.top + 8, heroR.left + 198, heroR.top + 25},
                     pingCol, false, DWRITE_TEXT_ALIGNMENT_CENTER);
-        DrawTextStr(m_mainRt, adapterStr, m_fmtTiny, {heroR.left + 208, heroR.top + 8, heroR.right - 12, heroR.top + 25},
+        D2D1_RECT_F eyeR = {heroR.right - 30, heroR.top + 7, heroR.right - 10, heroR.top + 25};
+        DrawEyeIcon(m_mainRt, eyeR, cfg.hideIp, isHov(HitAction::ToggleHideIp));
+        addHit(eyeR, HitAction::ToggleHideIp);
+        DrawTextStr(m_mainRt, adapterStr, m_fmtTiny, {heroR.left + 201, heroR.top + 8, eyeR.left - 4, heroR.top + 25},
                     Palette::TextSecondary, false, DWRITE_TEXT_ALIGNMENT_TRAILING);
     }
 
@@ -644,18 +751,30 @@ void UiRenderer::RenderMain(HWND hwnd, const TrafficSnapshot& snap, const AppCon
     uiState.maxScroll = 0.0f;
 
     // Compact page title bar
-    const wchar_t* pageTitles[6] = {
-        S.navDashboard, S.navWatchlist, S.navLimits, S.navHistory, S.navSettings, S.navAbout
+    const wchar_t* pageTitles[7] = {
+        S.navDashboard, S.navWatchlist, S.navLimits, S.navHistory, S.navSettings, S.navUpdates, S.navAbout
     };
     D2D1_RECT_F pgHdr = {pad, contentTop, W - pad, contentTop + 22.0f};
     DrawTextStr(m_mainRt, pageTitles[static_cast<int>(uiState.activePage)], m_fmtHeading, pgHdr,
                 Palette::White, rtl, DWRITE_TEXT_ALIGNMENT_LEADING);
 
-    // Show Since-Install badge on the opposite side of page header
     std::wstring sinceStr = std::wstring(S.sinceInstall) + L": " + FormatBytes(snap.sinceInstallRx + snap.sinceInstallTx);
     DrawTextWithHalo(m_mainRt, sinceStr, m_fmtTiny, pgHdr, limState, rtl,
                      DWRITE_TEXT_ALIGNMENT_TRAILING, false);
     contentTop += 26.0f;
+
+    // Update Available notification banner (when not already on Updates page)
+    if (updInfo.state == UpdateState::Available && uiState.activePage != Page::Updates) {
+        D2D1_RECT_F upBan = {pad, contentTop, W - pad, contentTop + 26.0f};
+        m_mainRt->FillRoundedRectangle(RRect(upBan.left, upBan.top, upBan.right, upBan.bottom, 7.0f),
+                                       Brush(m_mainRt, Color(0x2EE58C, 0.16f)));
+        m_mainRt->DrawRoundedRectangle(RRect(upBan.left, upBan.top, upBan.right, upBan.bottom, 7.0f),
+                                       Brush(m_mainRt, Palette::Green), 1.0f);
+        std::wstring banTxt = std::wstring(L"↑ V ") + updInfo.latestVersion + L" — " + S.updBanner;
+        DrawTextStr(m_mainRt, banTxt, m_fmtTiny, upBan, Palette::Green, rtl, DWRITE_TEXT_ALIGNMENT_CENTER);
+        addHit(upBan, HitAction::NavigatePage, static_cast<int>(Page::Updates));
+        contentTop += 32.0f;
+    }
 
     if (uiState.activePage == Page::Dashboard) {
         if (!snap.etwActive) {
@@ -1260,30 +1379,104 @@ void UiRenderer::RenderMain(HWND hwnd, const TrafficSnapshot& snap, const AppCon
             float barY = contentTop + (scroll / uiState.maxScroll) * (viewH - barH);
             m_mainRt->FillRoundedRectangle(RRect(W - pad - 3.5f, barY, W - pad, barY + barH, 1.5f), Brush(m_mainRt, Palette::Border));
         }
+    } else if (uiState.activePage == Page::Updates) {
+        D2D1_RECT_F uc = {pad, contentTop, W - pad, contentTop + 190.0f};
+        m_mainRt->FillRoundedRectangle(RRect(uc.left, uc.top, uc.right, uc.bottom, 10.0f), Brush(m_mainRt, Palette::BgCard));
+        m_mainRt->DrawRoundedRectangle(RRect(uc.left, uc.top, uc.right, uc.bottom, 10.0f),
+                                       Brush(m_mainRt, (updInfo.state == UpdateState::Available) ? Palette::Green : Palette::Border), 1.0f);
+
+        DrawTextStr(m_mainRt, S.updTitle, m_fmtBodyBold, {uc.left + 14, uc.top + 10, uc.right - 14, uc.top + 32},
+                    Palette::White, rtl, DWRITE_TEXT_ALIGNMENT_LEADING);
+        DrawTextStr(m_mainRt, std::wstring(S.updCurrent) + L"  " + kAppVersion, m_fmtSmall,
+                    {uc.left + 14, uc.top + 34, uc.right - 14, uc.top + 54}, Palette::TextSecondary, rtl, DWRITE_TEXT_ALIGNMENT_LEADING);
+        std::wstring latStr = updInfo.latestVersion.empty() ? L"—" : (L"V " + updInfo.latestVersion);
+        DrawTextStr(m_mainRt, std::wstring(S.updLatest) + L"  " + latStr, m_fmtSmall,
+                    {uc.left + 14, uc.top + 54, uc.right - 14, uc.top + 74}, Palette::Blue, rtl, DWRITE_TEXT_ALIGNMENT_LEADING);
+
+        const wchar_t* stMsg = S.updUpToDate;
+        Color stCol = Palette::TextSecondary;
+        if (updInfo.state == UpdateState::Checking) { stMsg = S.updChecking; stCol = Palette::Blue; }
+        else if (updInfo.state == UpdateState::Available) { stMsg = S.updAvailable; stCol = Palette::Green; }
+        else if (updInfo.state == UpdateState::Downloading) { stMsg = S.updDownloading; stCol = Palette::Green; }
+        else if (updInfo.state == UpdateState::ReadyToRestart) { stMsg = S.updReady; stCol = Palette::Green; }
+        else if (updInfo.state == UpdateState::Error) { stMsg = S.updError; stCol = Palette::RedBright; }
+
+        std::wstring fullSt = stMsg;
+        if (updInfo.state == UpdateState::Downloading) fullSt += L" " + std::to_wstring(updInfo.downloadProgress) + L"%";
+        DrawTextStr(m_mainRt, fullSt, m_fmtSmall, {uc.left + 14, uc.top + 80, uc.right - 14, uc.top + 102},
+                    stCol, rtl, DWRITE_TEXT_ALIGNMENT_LEADING);
+
+        if (updInfo.state == UpdateState::Downloading || updInfo.state == UpdateState::ReadyToRestart) {
+            float bx1 = uc.left + 14, bx2 = uc.right - 14;
+            float fillW = std::max(6.0f, (bx2 - bx1) * (updInfo.downloadProgress / 100.0f));
+            m_mainRt->FillRoundedRectangle(RRect(bx1, uc.top + 106, bx2, uc.top + 114, 4.0f), Brush(m_mainRt, Palette::BgHeader));
+            m_mainRt->FillRoundedRectangle(RRect(bx1, uc.top + 106, bx1 + fillW, uc.top + 114, 4.0f), Brush(m_mainRt, Palette::Green));
+        }
+
+        DrawTextStr(m_mainRt, S.updDataKeepNote, m_fmtTiny, {uc.left + 14, uc.top + 118, uc.right - 14, uc.top + 142},
+                    Palette::TextMuted, rtl, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true);
+
+        float bw2 = ((uc.right - uc.left) - 36.0f) * 0.5f;
+        D2D1_RECT_F bChk = {uc.left + 14, uc.bottom - 44, uc.left + 14 + bw2, uc.bottom - 12};
+        D2D1_RECT_F bUpd = {uc.right - 14 - bw2, uc.bottom - 44, uc.right - 14, uc.bottom - 12};
+        m_mainRt->FillRoundedRectangle(RRect(bChk.left, bChk.top, bChk.right, bChk.bottom, 7.0f), Brush(m_mainRt, Palette::BgElevated));
+        DrawTextStr(m_mainRt, S.updCheckBtn, m_fmtSmall, bChk, Palette::White, rtl, DWRITE_TEXT_ALIGNMENT_CENTER);
+        addHit(bChk, HitAction::CheckUpdates);
+
+        bool canDl = (updInfo.state == UpdateState::Available);
+        m_mainRt->FillRoundedRectangle(RRect(bUpd.left, bUpd.top, bUpd.right, bUpd.bottom, 7.0f),
+                                       Brush(m_mainRt, canDl ? Palette::Green : Palette::Border));
+        DrawTextStr(m_mainRt, S.updInstallBtn, m_fmtSmall, bUpd, canDl ? Palette::BgHeader : Palette::TextMuted, rtl, DWRITE_TEXT_ALIGNMENT_CENTER);
+        if (canDl) addHit(bUpd, HitAction::DownloadUpdate);
+
+        if (!updInfo.releaseNotes.empty()) {
+            D2D1_RECT_F rnc = {pad, uc.bottom + 10.0f, W - pad, contentBottom - 8.0f};
+            m_mainRt->FillRoundedRectangle(RRect(rnc.left, rnc.top, rnc.right, rnc.bottom, 10.0f), Brush(m_mainRt, Palette::BgCard));
+            DrawTextStr(m_mainRt, updInfo.releaseNotes, m_fmtTiny, {rnc.left + 12, rnc.top + 10, rnc.right - 12, rnc.bottom - 10},
+                        Palette::TextSecondary, false, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_NEAR, true);
+        }
     } else {
-        // Page::About
-        D2D1_RECT_F card1 = {pad, contentTop, W - pad, contentTop + 178.0f};
+        // Page::About (clean software description, Copyright, GitHub icon + Telegram icon)
+        D2D1_RECT_F card1 = {pad, contentTop, W - pad, contentTop + 194.0f};
         m_mainRt->FillRoundedRectangle(RRect(card1.left, card1.top, card1.right, card1.bottom, 10.0f), Brush(m_mainRt, Palette::BgCard));
         m_mainRt->DrawRoundedRectangle(RRect(card1.left, card1.top, card1.right, card1.bottom, 10.0f), Brush(m_mainRt, Palette::BorderActive), 1.0f);
 
-        DrawTextStr(m_mainRt, L"NetView", m_fmtTitle, {card1.left + 14, card1.top + 12, card1.right - 14, card1.top + 38},
+        DrawTextStr(m_mainRt, L"NetView", m_fmtTitle, {card1.left + 14, card1.top + 10, card1.right - 14, card1.top + 36},
                     Palette::White, false, rtl ? DWRITE_TEXT_ALIGNMENT_TRAILING : DWRITE_TEXT_ALIGNMENT_LEADING);
         DrawTextStr(m_mainRt, std::wstring(S.aboutDev) + L"  " + kDeveloperName, m_fmtBodyBold,
-                    {card1.left + 14, card1.top + 42, card1.right - 14, card1.top + 64}, Palette::Green, rtl, DWRITE_TEXT_ALIGNMENT_LEADING);
+                    {card1.left + 14, card1.top + 38, card1.right - 14, card1.top + 60}, Palette::Green, rtl, DWRITE_TEXT_ALIGNMENT_LEADING);
         DrawTextStr(m_mainRt, std::wstring(S.aboutVer) + L"  " + kAppVersion, m_fmtSmall,
-                    {card1.left + 14, card1.top + 66, card1.right - 14, card1.top + 86}, Palette::Blue, rtl, DWRITE_TEXT_ALIGNMENT_LEADING);
+                    {card1.left + 14, card1.top + 60, card1.right - 14, card1.top + 80}, Palette::Blue, rtl, DWRITE_TEXT_ALIGNMENT_LEADING);
         DrawTextStr(m_mainRt, S.aboutDesc, m_fmtTiny,
-                    {card1.left + 14, card1.top + 92, card1.right - 14, card1.bottom - 10},
+                    {card1.left + 14, card1.top + 84, card1.right - 14, card1.bottom - 30},
                     Palette::TextSecondary, rtl, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_NEAR, true);
+        DrawTextStr(m_mainRt, rtl ? kCopyrightFa : kCopyrightEn, m_fmtTiny,
+                    {card1.left + 14, card1.bottom - 26, card1.right - 14, card1.bottom - 6},
+                    Palette::TextMuted, rtl, DWRITE_TEXT_ALIGNMENT_LEADING);
 
-        D2D1_RECT_F ghBtn = {pad, card1.bottom + 12.0f, W - pad, card1.bottom + 50.0f};
+        // GitHub + Telegram Icon Buttons side-by-side
+        float bw2 = ((W - 2 * pad) - 8.0f) * 0.5f;
+        float by = card1.bottom + 12.0f;
+        D2D1_RECT_F ghBtn = {pad, by, pad + bw2, by + 44.0f};
+        D2D1_RECT_F tgBtn = {pad + bw2 + 8.0f, by, W - pad, by + 44.0f};
+
         m_mainRt->FillRoundedRectangle(RRect(ghBtn.left, ghBtn.top, ghBtn.right, ghBtn.bottom, 8.0f),
                                        Brush(m_mainRt, isHov(HitAction::OpenGitHub) ? Palette::BgCardHover : Palette::BgElevated));
         m_mainRt->DrawRoundedRectangle(RRect(ghBtn.left, ghBtn.top, ghBtn.right, ghBtn.bottom, 8.0f), Brush(m_mainRt, Palette::BorderActive), 1.0f);
-        DrawTextStr(m_mainRt, std::wstring(S.aboutGithub) + L"  •  " + kGitHubUrl, m_fmtSmall, ghBtn, Palette::Green, rtl, DWRITE_TEXT_ALIGNMENT_CENTER);
+        DrawGitHubIcon(m_mainRt, {ghBtn.left + 12, ghBtn.top + 12, ghBtn.left + 32, ghBtn.bottom - 12}, Palette::Green);
+        DrawTextStr(m_mainRt, S.aboutGithub, m_fmtSmall, {ghBtn.left + 38, ghBtn.top, ghBtn.right - 8, ghBtn.bottom},
+                    Palette::White, rtl, DWRITE_TEXT_ALIGNMENT_CENTER);
         addHit(ghBtn, HitAction::OpenGitHub);
 
-        D2D1_RECT_F rstAll = {pad, ghBtn.bottom + 10.0f, W - pad, ghBtn.bottom + 46.0f};
+        m_mainRt->FillRoundedRectangle(RRect(tgBtn.left, tgBtn.top, tgBtn.right, tgBtn.bottom, 8.0f),
+                                       Brush(m_mainRt, isHov(HitAction::OpenTelegram) ? Palette::BgCardHover : Palette::BgElevated));
+        m_mainRt->DrawRoundedRectangle(RRect(tgBtn.left, tgBtn.top, tgBtn.right, tgBtn.bottom, 8.0f), Brush(m_mainRt, Color(0x38BDF8, 0.55f)), 1.0f);
+        DrawTelegramIcon(m_mainRt, {tgBtn.left + 12, tgBtn.top + 12, tgBtn.left + 32, tgBtn.bottom - 12}, Palette::Blue);
+        DrawTextStr(m_mainRt, S.aboutTelegram, m_fmtSmall, {tgBtn.left + 38, tgBtn.top, tgBtn.right - 8, tgBtn.bottom},
+                    Palette::White, rtl, DWRITE_TEXT_ALIGNMENT_CENTER);
+        addHit(tgBtn, HitAction::OpenTelegram);
+
+        D2D1_RECT_F rstAll = {pad, by + 54.0f, W - pad, by + 90.0f};
         m_mainRt->FillRoundedRectangle(RRect(rstAll.left, rstAll.top, rstAll.right, rstAll.bottom, 8.0f),
                                        Brush(m_mainRt, Color(0xEF4444, 0.16f)));
         DrawTextStr(m_mainRt, S.resetAllStats, m_fmtSmall, rstAll, Palette::RedBright, rtl, DWRITE_TEXT_ALIGNMENT_CENTER);
@@ -1307,17 +1500,18 @@ void UiRenderer::RenderMain(HWND hwnd, const TrafficSnapshot& snap, const AppCon
                            D2D1::Point2F(rtl ? dr.left : dr.right, H), Brush(m_mainRt, Palette::BorderActive), 1.0f);
 
         struct NavItem { Page page; const wchar_t* icon; const wchar_t* label; };
-        NavItem items[6] = {
+        NavItem items[7] = {
             {Page::Dashboard, L"◉", S.navDashboard},
             {Page::Watchlist, L"★", S.navWatchlist},
             {Page::Limits,    L"⚡", S.navLimits},
             {Page::History,   L"◷", S.navHistory},
             {Page::Settings,  L"⚙", S.navSettings},
+            {Page::Updates,   L"↻", S.navUpdates},
             {Page::About,     L"ⓘ", S.navAbout}
         };
-        float ny = hdrH + 14.0f;
-        for (int i = 0; i < 6; ++i) {
-            D2D1_RECT_F ir = {dr.left + 10, ny, dr.right - 10, ny + 38.0f};
+        float ny = hdrH + 12.0f;
+        for (int i = 0; i < 7; ++i) {
+            D2D1_RECT_F ir = {dr.left + 10, ny, dr.right - 10, ny + 36.0f};
             bool active = (uiState.activePage == items[i].page);
             bool hov = isHov(HitAction::NavigatePage, static_cast<int>(items[i].page));
             if (active || hov) {
@@ -1325,11 +1519,16 @@ void UiRenderer::RenderMain(HWND hwnd, const TrafficSnapshot& snap, const AppCon
                                                Brush(m_mainRt, active ? Color(0x2EE58C, 0.18f) : Palette::BgCardHover));
             }
             std::wstring lbl = std::wstring(items[i].icon) + L"   " + items[i].label;
+            if (items[i].page == Page::Updates && updInfo.state == UpdateState::Available) {
+                lbl += L"  ●";
+            }
             DrawTextStr(m_mainRt, lbl, active ? m_fmtBodyBold : m_fmtBody,
                         {ir.left + 10, ir.top, ir.right - 10, ir.bottom},
-                        active ? Palette::Green : Palette::White, rtl, DWRITE_TEXT_ALIGNMENT_LEADING);
+                        (items[i].page == Page::Updates && updInfo.state == UpdateState::Available)
+                            ? Palette::Green : (active ? Palette::Green : Palette::White),
+                        rtl, DWRITE_TEXT_ALIGNMENT_LEADING);
             drawerHits.push_back({ir, HitAction::NavigatePage, static_cast<int>(items[i].page), L""});
-            ny += 42.0f;
+            ny += 39.0f;
         }
 
         // Quick Drawer Toggles: Hide IP & Hotspot Mode & Export CSV

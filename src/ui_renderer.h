@@ -1,5 +1,6 @@
 #pragma once
 #include "netview_types.h"
+#include "updater.h"
 #include <d2d1.h>
 #include <dwrite.h>
 #include <vector>
@@ -68,7 +69,10 @@ enum class HitAction {
     ToggleTbShowUl,
     ToggleTbShowData,
     SetTbDataSource,
+    CheckUpdates,
+    DownloadUpdate,
     OpenGitHub,
+    OpenTelegram,
     WidgetOpenMain
 };
 
@@ -117,6 +121,7 @@ public:
     bool EnsureMainTarget(HWND hwnd);
     void ResizeMain(UINT width, UINT height);
     void DiscardMainTarget();
+    D2D1_SIZE_F GetMainDipSize(HWND hwnd);
 
     bool EnsureWidgetTarget(HWND hwnd);
     void ResizeWidget(UINT width, UINT height);
@@ -125,13 +130,16 @@ public:
     bool EnsureTaskbarTarget(HWND hwnd);
     void ResizeTaskbar(UINT width, UINT height);
     void DiscardTaskbarTarget();
+    D2D1_SIZE_F GetWidgetDipSize(HWND hwnd);
+    D2D1_SIZE_F GetTargetDpi(HWND hwnd);
 
     float ComputeTaskbarWidthDip(const TrafficSnapshot& snap, const AppConfig& cfg);
 
     void RenderMain(HWND hwnd,
                     const TrafficSnapshot& snap,
                     const AppConfig& cfg,
-                    UiRenderState& uiState);
+                    UiRenderState& uiState,
+                    const UpdateInfo& updInfo);
 
     void RenderWidget(HWND hwnd,
                       const TrafficSnapshot& snap,
@@ -174,6 +182,9 @@ private:
                        int count);
     void DrawToggleSwitch(ID2D1HwndRenderTarget* rt, D2D1_RECT_F rect, bool on, bool hovered);
     void DrawCheckbox(ID2D1HwndRenderTarget* rt, D2D1_RECT_F rect, bool checked, bool hovered);
+    void DrawEyeIcon(ID2D1HwndRenderTarget* rt, D2D1_RECT_F rect, bool hidden, bool hovered);
+    void DrawTelegramIcon(ID2D1HwndRenderTarget* rt, D2D1_RECT_F rect, Color col);
+    void DrawGitHubIcon(ID2D1HwndRenderTarget* rt, D2D1_RECT_F rect, Color col);
     void DrawAppRow(ID2D1HwndRenderTarget* rt,
                     D2D1_RECT_F rr,
                     const ProcessUsage& a,
