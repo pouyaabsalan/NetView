@@ -4,6 +4,7 @@
 #include <mutex>
 #include <thread>
 #include <atomic>
+#include <condition_variable>
 #include <unordered_map>
 
 namespace nv {
@@ -20,6 +21,7 @@ public:
     bool IsMonitoring() const { return m_monitoring.load(); }
 
     void ConfigurePing(bool enabled, const std::vector<std::wstring>& targets, int primaryIdx, int intervalSec);
+    void SetPublicIpEnabled(bool enabled);
 
     void SaveState();
     void ResetSessionCounter();
@@ -39,7 +41,7 @@ public:
     bool ExportReportCsv(const std::wstring& filePath, HistoryPeriod period, Lang lang);
     bool ExportReportJson(const std::wstring& filePath, HistoryPeriod period, Lang lang);
 
-    TrafficSnapshot GetSnapshot(Lang lang);
+    TrafficSnapshot GetSnapshot(Lang lang, bool sortAsc = false);
     AppConfig LoadConfig();
     void SaveConfig(const AppConfig& cfg);
 
@@ -90,6 +92,7 @@ private:
     };
 
     void PollLoop();
+    void PublicIpLoop();
     void EtwLoop();
     void StartEtwSession();
     void StopEtwSession();
@@ -121,6 +124,12 @@ private:
     PingMonitor m_ping;
     std::thread m_pollThread;
     std::thread m_etwThread;
+    std::thread m_pubIpThread;
+    std::mutex m_pubIpMutex;
+    std::condition_variable m_pubIpCv;
+    std::atomic<bool> m_pubIpEnabled{false};
+    bool m_pubIpForceRefresh = false;
+    std::wstring m_publicIp;
     uint64_t m_etwTraceHandle = 0;
     uint64_t m_etwSessionHandle = 0;
 

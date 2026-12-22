@@ -22,14 +22,17 @@ enum class HitAction {
     ToggleDrawer,
     CloseDrawer,
     NavigatePage,
-    ToggleLang,
+    SetLang,
     ToggleHideIp,
+    ToggleShowPublicIp,
     ToggleHotspotMode,
     ToggleWidget,
-    ToggleWidgetWatchlist,
+    CycleWidgetMode,
+    SetWidgetMode,
     ToggleTaskbarWidget,
     ToggleMonitor,
     SelectFilter,
+    ToggleAppSortOrder,
     EnableAdmin,
     OpenAppFolder,
     TogglePinApp,
@@ -68,10 +71,12 @@ enum class HitAction {
     RemovePingTarget,
     SetPrimaryPingTarget,
     ToggleTbShowPing,
+    ToggleTbPingSlider,
     ToggleTbShowDl,
     ToggleTbShowUl,
     ToggleTbShowData,
     SetTbDataSource,
+    ToggleSettingsCat,
     CheckUpdates,
     DownloadUpdate,
     OpenGitHub,
@@ -106,6 +111,7 @@ struct UiRenderState {
 
     // Modals
     ConfirmTarget confirmReset = ConfirmTarget::None;
+    bool setCatOpen[5] = {true, true, true, false, false};
     bool speedCapModalOpen = false;
     std::wstring speedCapExeKey;
     std::wstring speedCapAppName;
@@ -137,6 +143,7 @@ public:
     D2D1_SIZE_F GetTargetDpi(HWND hwnd);
 
     float ComputeTaskbarWidthDip(const TrafficSnapshot& snap, const AppConfig& cfg);
+    float ComputeWidgetHeightDip(const TrafficSnapshot& snap, const AppConfig& cfg);
 
     void RenderMain(HWND hwnd,
                     const TrafficSnapshot& snap,

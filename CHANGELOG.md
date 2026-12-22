@@ -1,5 +1,24 @@
 # Changelog / تاریخچه تغییرات
 
+## V 0.0.6
+### English
+- **Taskbar Ping Slider**: Added a numbered slider mode (`1: 42ms`, `2: 165ms`) to the taskbar readout to cycle through all configured ping targets.
+- **Local IP vs. Public IP Display**: Added a Settings selector to display either Local Network IP (`LAN`) or Public IP (`WAN`) in the status header.
+- **Floating Widget Ping List**: Added a live numbered Ping List mode to the floating desktop widget alongside All and Watchlist.
+- **6 Languages & Header Cleanup**: Moved language selection exclusively to Settings and added full **Arabic**, **Russian**, **Simplified Chinese**, and **Hindi** UI support.
+- **Stable Usage Sorting**: Replaced fluctuating speed sorting with stable cumulative usage sorting (**High → Low** or **Low → High**) selectable by the user.
+- **Categorized Settings**: Grouped Settings into 5 collapsible categories with dedicated sub-options.
+
+### فارسی
+- **اسلایدر پینگ کنار ساعت**: نمایش دوره‌ای تمام پینگ‌ها با تفکیک عددی (`1: 42ms`، `2: 165ms`) در نمایشگر کنار ساعت.
+- **انتخاب نمایش IP داخلی یا پابلیک**: امکان انتخاب نوع IP نمایشی بالای صفحه اصلی از بخش تنظیمات.
+- **لیست پینگ‌ها در ویجت شناور**: افزوده شدن حالت نمایش لیست کامل پینگ‌ها به ویجت شناور دسکتاپ.
+- **پشتیبانی از ۶ زبان و انتقال تغییر زبان به تنظیمات**: حذف دکمه زبان از بالای صفحه اصلی و افزودن زبان‌های **عربی، روسی، چینی و هندی**.
+- **مرتب‌سازی پایدار و انتخابی لیست برنامه‌ها**: مرتب‌سازی ثابت از پرمصرف به کم‌مصرف یا برعکس به انتخاب کاربر.
+- **دسته‌بندی تنظیمات**: تفکیک تنظیمات به ۵ دسته بازشونده با زیرمجموعه‌های منظم.
+
+---
+
 ## V 0.0.5
 ### English
 - **Optional Multi-IP Ping Monitor**: Made Ping monitoring optional and added support for unlimited custom IP addresses/domains with per-target live latency, primary target selection (`★`), and quick removal.

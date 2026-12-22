@@ -12,6 +12,7 @@
 #include <psapi.h>
 #include <tlhelp32.h>
 #include <winver.h>
+#include <winhttp.h>
 
 #include "net_monitor.h"
 #include "firewall_mgr.h"
@@ -264,6 +265,7 @@ bool NetworkMonitor::Initialize(const std::wstring& dataDir) {
         m_etwThread = std::thread(&NetworkMonitor::EtwLoop, this);
     }
     m_pollThread = std::thread(&NetworkMonitor::PollLoop, this);
+    m_pubIpThread = std::thread(&NetworkMonitor::PublicIpLoop, this);
     return true;
 }
 
@@ -271,9 +273,15 @@ void NetworkMonitor::Shutdown() {
     if (!m_running.exchange(false)) return;
 
     m_ping.Stop();
+    {
+        std::lock_guard<std::mutex> lk(m_pubIpMutex);
+        m_pubIpForceRefresh = true;
+    }
+    m_pubIpCv.notify_all();
     StopEtwSession();
     if (m_etwThread.joinable()) m_etwThread.join();
     if (m_pollThread.joinable()) m_pollThread.join();
+    if (m_pubIpThread.joinable()) m_pubIpThread.join();
 
     if (m_isAdmin) {
         FirewallManager::CleanupAllTemporaryRules();
@@ -296,6 +304,17 @@ void NetworkMonitor::SetMonitoring(bool enabled) {
 
 void NetworkMonitor::ConfigurePing(bool enabled, const std::vector<std::wstring>& targets, int primaryIdx, int intervalSec) {
     m_ping.Configure(enabled, targets, primaryIdx, intervalSec);
+}
+
+void NetworkMonitor::SetPublicIpEnabled(bool enabled) {
+    bool prev = m_pubIpEnabled.exchange(enabled);
+    if (enabled && !prev) {
+        {
+            std::lock_guard<std::mutex> lk(m_pubIpMutex);
+            m_pubIpForceRefresh = true;
+        }
+        m_pubIpCv.notify_all();
+    }
 }
 
 void NetworkMonitor::SaveState() {
@@ -648,24 +667,28 @@ AppConfig NetworkMonitor::LoadConfig() {
     std::ifstream in(WideToUtf8(path).c_str());
     if (!in.is_open()) return cfg;
     std::string line;
+    bool hasWidgetMode = false;
     while (std::getline(in, line)) {
         auto eq = line.find('=');
         if (eq == std::string::npos) continue;
         std::string k = line.substr(0, eq);
         std::string v = line.substr(eq + 1);
         while (!v.empty() && (v.back() == '\r' || v.back() == '\n')) v.pop_back();
-        if (k == "lang") cfg.lang = (v == "en") ? Lang::EN : Lang::FA;
+        if (k == "lang") cfg.lang = LangFromCode(v);
         else if (k == "autostart") cfg.autoStart = (v != "0");
         else if (k == "portable_mode") cfg.portableMode = (v != "0");
         else if (k == "hide_ip") cfg.hideIp = (v == "1");
+        else if (k == "show_public_ip") cfg.showPublicIp = (v == "1");
         else if (k == "show_widget") cfg.showWidget = (v != "0");
-        else if (k == "widget_watchlist") cfg.widgetWatchlistOnly = (v == "1");
+        else if (k == "widget_mode") { cfg.widgetMode = static_cast<WidgetMode>(std::clamp(atoi(v.c_str()), 0, 2)); hasWidgetMode = true; }
+        else if (k == "widget_watchlist" && !hasWidgetMode) cfg.widgetMode = (v == "1") ? WidgetMode::Watchlist : WidgetMode::All;
         else if (k == "show_taskbar_widget") cfg.showTaskbarWidget = (v != "0");
         else if (k == "widget_topmost") cfg.widgetTopMost = (v != "0");
         else if (k == "speed_bits") cfg.speedInBits = (v == "1");
         else if (k == "monitoring") cfg.monitoring = (v != "0");
         else if (k == "hotspot_mode") cfg.hotspotMode = (v == "1");
         else if (k == "apps_wu_mode") cfg.appsAndWuOnlyMode = (v == "1");
+        else if (k == "app_sort_asc") cfg.appSortAsc = (v == "1");
         else if (k == "widget_x") cfg.widgetX = atoi(v.c_str());
         else if (k == "widget_y") cfg.widgetY = atoi(v.c_str());
         else if (k == "limit_enabled") cfg.limitEnabled = (v == "1");
@@ -696,6 +719,7 @@ AppConfig NetworkMonitor::LoadConfig() {
         else if (k == "ping_primary") cfg.primaryPingIdx = std::max(0, atoi(v.c_str()));
         else if (k == "ping_interval") cfg.pingIntervalSec = std::clamp(atoi(v.c_str()), 1, 10);
         else if (k == "tb_ping") cfg.tbShowPing = (v != "0");
+        else if (k == "tb_ping_slider") cfg.tbPingSlider = (v != "0");
         else if (k == "tb_dl") cfg.tbShowDl = (v != "0");
         else if (k == "tb_ul") cfg.tbShowUl = (v != "0");
         else if (k == "tb_data") cfg.tbShowData = (v != "0");
@@ -710,18 +734,21 @@ void NetworkMonitor::SaveConfig(const AppConfig& cfg) {
     {
         std::ofstream out(WideToUtf8(tmp).c_str(), std::ios::binary);
         if (!out.is_open()) return;
-        out << "lang=" << (cfg.lang == Lang::EN ? "en" : "fa") << "\n";
+        out << "lang=" << LangToCode(cfg.lang) << "\n";
         out << "autostart=" << (cfg.autoStart ? "1" : "0") << "\n";
         out << "portable_mode=" << (cfg.portableMode ? "1" : "0") << "\n";
         out << "hide_ip=" << (cfg.hideIp ? "1" : "0") << "\n";
+        out << "show_public_ip=" << (cfg.showPublicIp ? "1" : "0") << "\n";
         out << "show_widget=" << (cfg.showWidget ? "1" : "0") << "\n";
-        out << "widget_watchlist=" << (cfg.widgetWatchlistOnly ? "1" : "0") << "\n";
+        out << "widget_mode=" << static_cast<int>(cfg.widgetMode) << "\n";
+        out << "widget_watchlist=" << (cfg.widgetMode == WidgetMode::Watchlist ? "1" : "0") << "\n";
         out << "show_taskbar_widget=" << (cfg.showTaskbarWidget ? "1" : "0") << "\n";
         out << "widget_topmost=" << (cfg.widgetTopMost ? "1" : "0") << "\n";
         out << "speed_bits=" << (cfg.speedInBits ? "1" : "0") << "\n";
         out << "monitoring=" << (cfg.monitoring ? "1" : "0") << "\n";
         out << "hotspot_mode=" << (cfg.hotspotMode ? "1" : "0") << "\n";
         out << "apps_wu_mode=" << (cfg.appsAndWuOnlyMode ? "1" : "0") << "\n";
+        out << "app_sort_asc=" << (cfg.appSortAsc ? "1" : "0") << "\n";
         out << "widget_x=" << cfg.widgetX << "\n";
         out << "widget_y=" << cfg.widgetY << "\n";
         out << "limit_enabled=" << (cfg.limitEnabled ? "1" : "0") << "\n";
@@ -744,6 +771,7 @@ void NetworkMonitor::SaveConfig(const AppConfig& cfg) {
         out << "ping_primary=" << cfg.primaryPingIdx << "\n";
         out << "ping_interval=" << cfg.pingIntervalSec << "\n";
         out << "tb_ping=" << (cfg.tbShowPing ? "1" : "0") << "\n";
+        out << "tb_ping_slider=" << (cfg.tbPingSlider ? "1" : "0") << "\n";
         out << "tb_dl=" << (cfg.tbShowDl ? "1" : "0") << "\n";
         out << "tb_ul=" << (cfg.tbShowUl ? "1" : "0") << "\n";
         out << "tb_data=" << (cfg.tbShowData ? "1" : "0") << "\n";
@@ -1585,9 +1613,66 @@ void NetworkMonitor::StopEtwSession() {
     }
 }
 
+static bool IsCleanIpv4(const std::string& s) {
+    if (s.size() < 7 || s.size() > 15) return false;
+    int dots = 0;
+    for (char c : s) {
+        if (c == '.') ++dots;
+        else if (c < '0' || c > '9') return false;
+    }
+    return dots == 3;
+}
+
+static std::wstring FetchPublicIpv4FromHost(const wchar_t* host, const wchar_t* path) {
+    HINTERNET hSession = WinHttpOpen(L"NetView/0.0.6", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, nullptr, nullptr, 0);
+    if (!hSession) return L"";
+    WinHttpSetTimeouts(hSession, 2000, 2000, 2000, 2000);
+    HINTERNET hConnect = WinHttpConnect(hSession, host, INTERNET_DEFAULT_HTTPS_PORT, 0);
+    if (!hConnect) { WinHttpCloseHandle(hSession); return L""; }
+    HINTERNET hReq = WinHttpOpenRequest(hConnect, L"GET", path, nullptr, WINHTTP_NO_REFERER,
+                                        WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
+    std::wstring res;
+    if (hReq) {
+        if (WinHttpSendRequest(hReq, WINHTTP_NO_ADDITIONAL_HEADERS, 0, nullptr, 0, 0, 0) &&
+            WinHttpReceiveResponse(hReq, nullptr)) {
+            char buf[64]{};
+            DWORD read = 0;
+            if (WinHttpReadData(hReq, buf, sizeof(buf) - 1, &read) && read > 0) {
+                std::string raw(buf, read);
+                while (!raw.empty() && (raw.back() == '\r' || raw.back() == '\n' || raw.back() == ' ')) raw.pop_back();
+                if (IsCleanIpv4(raw)) res = Utf8ToWide(raw);
+            }
+        }
+        WinHttpCloseHandle(hReq);
+    }
+    WinHttpCloseHandle(hConnect);
+    WinHttpCloseHandle(hSession);
+    return res;
+}
+
+void NetworkMonitor::PublicIpLoop() {
+    while (m_running.load()) {
+        if (m_pubIpEnabled.load()) {
+            std::wstring pub = FetchPublicIpv4FromHost(L"api.ipify.org", L"/");
+            if (pub.empty() && m_running.load()) {
+                pub = FetchPublicIpv4FromHost(L"ipv4.icanhazip.com", L"/");
+            }
+            if (!pub.empty()) {
+                std::lock_guard<std::mutex> lk(m_pubIpMutex);
+                m_publicIp = pub;
+            }
+        }
+        std::unique_lock<std::mutex> lk(m_pubIpMutex);
+        m_pubIpForceRefresh = false;
+        m_pubIpCv.wait_for(lk, std::chrono::seconds(180), [&] {
+            return !m_running.load() || m_pubIpForceRefresh;
+        });
+    }
+}
+
 void NetworkMonitor::EtwLoop() { StartEtwSession(); }
 
-TrafficSnapshot NetworkMonitor::GetSnapshot(Lang lang) {
+TrafficSnapshot NetworkMonitor::GetSnapshot(Lang lang, bool sortAsc) {
     std::lock_guard<std::mutex> lock(m_mutex);
     TrafficSnapshot snap;
     snap.rxSpeed = m_rxSpeed;
@@ -1615,6 +1700,10 @@ TrafficSnapshot NetworkMonitor::GetSnapshot(Lang lang) {
     snap.installDate = m_installDate;
     snap.adapterName = m_adapterName;
     snap.localIp = m_localIp;
+    {
+        std::lock_guard<std::mutex> plk(m_pubIpMutex);
+        snap.publicIp = m_publicIp;
+    }
     snap.hasInternet = m_hasInternet;
     snap.etwActive = m_etwActive.load();
     snap.isAdmin = m_isAdmin;
@@ -1668,16 +1757,14 @@ TrafficSnapshot NetworkMonitor::GetSnapshot(Lang lang) {
         snap.apps.push_back(std::move(p));
     }
 
-    std::sort(snap.apps.begin(), snap.apps.end(), [](const ProcessUsage& a, const ProcessUsage& b) {
-        uint64_t spdA = a.rxSpeed + a.txSpeed;
-        uint64_t spdB = b.rxSpeed + b.txSpeed;
-        if (spdA != spdB) return spdA > spdB;
-        if (a.rule.pinned != b.rule.pinned) return a.rule.pinned > b.rule.pinned;
+    std::sort(snap.apps.begin(), snap.apps.end(), [sortAsc](const ProcessUsage& a, const ProcessUsage& b) {
         uint64_t totA = a.todayRx + a.todayTx;
         uint64_t totB = b.todayRx + b.todayTx;
-        if (totA != totB) return totA > totB;
-        if (a.activeConns != b.activeConns) return a.activeConns > b.activeConns;
-        return a.displayName < b.displayName;
+        if (totA != totB) return sortAsc ? (totA < totB) : (totA > totB);
+        uint64_t instA = a.sinceInstallRx + a.sinceInstallTx;
+        uint64_t instB = b.sinceInstallRx + b.sinceInstallTx;
+        if (instA != instB) return sortAsc ? (instA < instB) : (instA > instB);
+        return a.exeKey < b.exeKey;
     });
 
     snap.daily.reserve(m_dailyMap.size() + 1);

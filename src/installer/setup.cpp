@@ -312,7 +312,7 @@ static bool PerformInstall(HINSTANCE hInst, bool optFa, bool optAutoStart, bool 
                            static_cast<DWORD>((val.size() + 1) * sizeof(wchar_t)));
         };
         setStr(L"DisplayName", L"NetView");
-        setStr(L"DisplayVersion", L"0.0.5");
+        setStr(L"DisplayVersion", L"0.0.6");
         setStr(L"Publisher", L"PouyaDev (Pouya Absalan)");
         setStr(L"DisplayIcon", targetExe);
         setStr(L"InstallLocation", installDir);
@@ -465,7 +465,7 @@ private:
         m_brush->SetColor(D2D1::ColorF(cBgHeader.r, cBgHeader.g, cBgHeader.b, 1.0f));
         m_rt->FillRectangle(D2D1::RectF(0, 0, W, 50), m_brush);
 
-        DrawStr(m_fa ? L"نصب آسان NetView (V 0.0.5)" : L"NetView V 0.0.5 Installer", m_fTitle,
+        DrawStr(m_fa ? L"نصب آسان NetView (V 0.0.6)" : L"NetView V 0.0.6 Installer", m_fTitle,
                 rtl ? D2D1::RectF(140, 8, W - pad, 42) : D2D1::RectF(pad, 8, W - 140, 42),
                 cText, rtl, DWRITE_TEXT_ALIGNMENT_LEADING);
 

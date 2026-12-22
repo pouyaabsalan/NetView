@@ -108,10 +108,10 @@ bool UiRenderer::EnsureWidgetTarget(HWND hwnd) {
     float dx = 96.0f, dy = 96.0f;
     m_widgetRt->GetDpi(&dx, &dy);
     int wantW = MulDiv(284, static_cast<int>(dx), 96);
-    int wantH = MulDiv(80, static_cast<int>(dy), 96);
-    if ((rc.right - rc.left) != wantW || (rc.bottom - rc.top) != wantH) {
-        SetWindowPos(hwnd, nullptr, 0, 0, wantW, wantH, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-        m_widgetRt->Resize(D2D1::SizeU(wantW, wantH));
+    int curH = std::max<int>(MulDiv(80, static_cast<int>(dy), 96), rc.bottom - rc.top);
+    if ((rc.right - rc.left) != wantW || (rc.bottom - rc.top) != curH) {
+        SetWindowPos(hwnd, nullptr, 0, 0, wantW, curH, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        m_widgetRt->Resize(D2D1::SizeU(wantW, curH));
     }
     return true;
 }
@@ -486,7 +486,7 @@ void UiRenderer::RenderMain(HWND hwnd, const TrafficSnapshot& snap, const AppCon
     if (!EnsureMainTarget(hwnd)) return;
 
     m_mainHits.clear();
-    const bool rtl = (cfg.lang == Lang::FA);
+    const bool rtl = IsRtlLang(cfg.lang);
     const Strings& S = GetStrings(cfg.lang);
     D2D1_SIZE_F sz = m_mainRt->GetSize();
     const float W = sz.width;
@@ -568,15 +568,13 @@ void UiRenderer::RenderMain(HWND hwnd, const TrafficSnapshot& snap, const AppCon
     if (rtl) {
         drawHdrBtn({pad, 11, pad + 24, 37}, L"✕", HitAction::CloseToTray, isHov(HitAction::CloseToTray) ? Palette::RedBright : Palette::TextSecondary);
         drawHdrBtn({pad + 28, 11, pad + 52, 37}, L"—", HitAction::MinimizeWindow, Palette::TextSecondary);
-        drawHdrBtn({pad + 56, 11, pad + 108, 37}, L"کنار ساعت", HitAction::ToggleTaskbarWidget, cfg.showTaskbarWidget ? Palette::Green : Palette::TextSecondary, cfg.showTaskbarWidget);
-        drawHdrBtn({pad + 112, 11, pad + 150, 37}, L"ویجت", HitAction::ToggleWidget, cfg.showWidget ? Palette::Green : Palette::TextSecondary, cfg.showWidget);
-        drawHdrBtn({pad + 154, 11, pad + 196, 37}, L"فا|EN", HitAction::ToggleLang, Palette::White);
+        drawHdrBtn({pad + 56, 11, pad + 114, 37}, (cfg.lang == Lang::FA ? L"کنار ساعت" : L"Taskbar"), HitAction::ToggleTaskbarWidget, cfg.showTaskbarWidget ? Palette::Green : Palette::TextSecondary, cfg.showTaskbarWidget);
+        drawHdrBtn({pad + 118, 11, pad + 162, 37}, (cfg.lang == Lang::FA ? L"ویجت" : L"Widget"), HitAction::ToggleWidget, cfg.showWidget ? Palette::Green : Palette::TextSecondary, cfg.showWidget);
     } else {
         drawHdrBtn({W - pad - 24, 11, W - pad, 37}, L"✕", HitAction::CloseToTray, isHov(HitAction::CloseToTray) ? Palette::RedBright : Palette::TextSecondary);
         drawHdrBtn({W - pad - 52, 11, W - pad - 28, 37}, L"—", HitAction::MinimizeWindow, Palette::TextSecondary);
-        drawHdrBtn({W - pad - 108, 11, W - pad - 56, 37}, L"Taskbar", HitAction::ToggleTaskbarWidget, cfg.showTaskbarWidget ? Palette::Green : Palette::TextSecondary, cfg.showTaskbarWidget);
-        drawHdrBtn({W - pad - 156, 11, W - pad - 112, 37}, L"Widget", HitAction::ToggleWidget, cfg.showWidget ? Palette::Green : Palette::TextSecondary, cfg.showWidget);
-        drawHdrBtn({W - pad - 202, 11, W - pad - 160, 37}, L"FA|EN", HitAction::ToggleLang, Palette::White);
+        drawHdrBtn({W - pad - 114, 11, W - pad - 56, 37}, L"Taskbar", HitAction::ToggleTaskbarWidget, cfg.showTaskbarWidget ? Palette::Green : Palette::TextSecondary, cfg.showTaskbarWidget);
+        drawHdrBtn({W - pad - 162, 11, W - pad - 118, 37}, L"Widget", HitAction::ToggleWidget, cfg.showWidget ? Palette::Green : Palette::TextSecondary, cfg.showWidget);
     }
 
     // ========================================================
@@ -611,10 +609,14 @@ void UiRenderer::RenderMain(HWND hwnd, const TrafficSnapshot& snap, const AppCon
         pingTxt = L"● Offline";
     }
 
-    std::wstring dispIp = cfg.hideIp ? L"•••.•••.•••.•••" : snap.localIp;
+    std::wstring rawIp = cfg.showPublicIp
+        ? (snap.publicIp.empty() ? L"..." : snap.publicIp)
+        : snap.localIp;
+    std::wstring ipPrefix = cfg.showPublicIp ? L"WAN " : L"LAN ";
+    std::wstring dispIp = cfg.hideIp ? L"•••.•••.•••.•••" : (rawIp.empty() ? L"" : (ipPrefix + rawIp));
     std::wstring adapterStr = snap.hasInternet
-        ? (dispIp.empty() ? snap.adapterName : (dispIp + L" • " + snap.adapterName))
-        : S.disconnected;
+        ? (dispIp.empty() ? snap.adapterName : (snap.adapterName.empty() ? dispIp : (dispIp + L" • " + snap.adapterName)))
+        : ((cfg.showPublicIp && !snap.publicIp.empty()) ? dispIp : S.disconnected);
 
     if (rtl) {
         DrawTextStr(m_mainRt, statusTxt, m_fmtTiny, {heroR.right - 130, heroR.top + 8, heroR.right - 12, heroR.top + 25},
@@ -793,14 +795,14 @@ void UiRenderer::RenderMain(HWND hwnd, const TrafficSnapshot& snap, const AppCon
             contentTop += 40.0f;
         }
 
-        // Filter chips + Watchlist shortcut pill
+        // Filter chips + Stable Sort toggle + Watchlist shortcut pill
         const float chipH = 25.0f;
         struct FilterDef { AppFilter id; const wchar_t* label; float w; };
         FilterDef filters[4] = {
-            {AppFilter::All, S.filterAll, 62.0f},
-            {AppFilter::AppsAndWinUpdate, S.filterAppsWu, 106.0f},
-            {AppFilter::AppsOnly, S.filterApps, 84.0f},
-            {AppFilter::Services, S.filterServices, 72.0f}
+            {AppFilter::All, S.filterAll, 38.0f},
+            {AppFilter::AppsAndWinUpdate, S.filterAppsWu, 74.0f},
+            {AppFilter::AppsOnly, S.filterApps, 62.0f},
+            {AppFilter::Services, S.filterServices, 56.0f}
         };
         float cx = rtl ? (W - pad) : pad;
         for (int i = 0; i < 4; ++i) {
@@ -814,13 +816,26 @@ void UiRenderer::RenderMain(HWND hwnd, const TrafficSnapshot& snap, const AppCon
                                            Brush(m_mainRt, sel ? Palette::Green : Palette::Border), 1.0f);
             DrawTextStr(m_mainRt, filters[i].label, m_fmtTiny, fr, sel ? Palette::Green : Palette::TextSecondary, rtl, DWRITE_TEXT_ALIGNMENT_CENTER);
             addHit(fr, HitAction::SelectFilter, static_cast<int>(filters[i].id));
-            cx += rtl ? -(filters[i].w + 5.0f) : (filters[i].w + 5.0f);
+            cx += rtl ? -(filters[i].w + 4.0f) : (filters[i].w + 4.0f);
         }
+
+        // Stable App Sort toggle chip (High->Low vs Low->High)
+        const float sortW = 84.0f;
+        D2D1_RECT_F sortChip = rtl ? D2D1::RectF(cx - sortW, contentTop, cx, contentTop + chipH)
+                                   : D2D1::RectF(cx, contentTop, cx + sortW, contentTop + chipH);
+        bool sortHov = isHov(HitAction::ToggleAppSortOrder);
+        m_mainRt->FillRoundedRectangle(RRect(sortChip.left, sortChip.top, sortChip.right, sortChip.bottom, 12.0f),
+                                       Brush(m_mainRt, sortHov ? Palette::BgCardHover : Palette::BgCard));
+        m_mainRt->DrawRoundedRectangle(RRect(sortChip.left, sortChip.top, sortChip.right, sortChip.bottom, 12.0f),
+                                       Brush(m_mainRt, Palette::Blue), 0.9f);
+        DrawTextStr(m_mainRt, cfg.appSortAsc ? S.sortLowHigh : S.sortHighLow, m_fmtTiny, sortChip,
+                    Palette::Blue, rtl, DWRITE_TEXT_ALIGNMENT_CENTER);
+        addHit(sortChip, HitAction::ToggleAppSortOrder);
 
         // Quick Watchlist jump pill
         wchar_t wlTxt[32]; swprintf_s(wlTxt, L"★ %d", snap.watchlistCount);
-        D2D1_RECT_F wlChip = rtl ? D2D1::RectF(pad, contentTop, pad + 52, contentTop + chipH)
-                                 : D2D1::RectF(W - pad - 52, contentTop, W - pad, contentTop + chipH);
+        D2D1_RECT_F wlChip = rtl ? D2D1::RectF(pad, contentTop, pad + 46, contentTop + chipH)
+                                 : D2D1::RectF(W - pad - 46, contentTop, W - pad, contentTop + chipH);
         m_mainRt->FillRoundedRectangle(RRect(wlChip.left, wlChip.top, wlChip.right, wlChip.bottom, 12.0f),
                                        Brush(m_mainRt, Color(0x2EE58C, 0.14f)));
         DrawTextStr(m_mainRt, wlTxt, m_fmtTiny, wlChip, Palette::Green, false, DWRITE_TEXT_ALIGNMENT_CENTER);
@@ -1204,15 +1219,20 @@ void UiRenderer::RenderMain(HWND hwnd, const TrafficSnapshot& snap, const AppCon
         }
         m_mainRt->PopAxisAlignedClip();
     } else if (uiState.activePage == Page::Settings) {
-        // Scrollable Settings:
-        // 1) Optional Multi-IP Connection & Ping card (dynamic height)
-        // 2) Taskbar / Tray Readout card (154px)
-        // 3) General Settings rows (10 rows x 38px)
+        // Categorized Collapsible Settings (5 categories with clear sub-items)
         const int targetRows = std::max<int>(1, static_cast<int>(cfg.pingTargets.size()));
-        const float pingCardH = 106.0f + targetRows * 28.0f;
-        const float tbCardH = 154.0f, rowH = 38.0f, rowGap = 5.0f;
-        const int numRows = 10;
-        float totalH = pingCardH + 8.0f + tbCardH + 8.0f + numRows * (rowH + rowGap);
+        const float catHdrH = 36.0f, catGap = 8.0f;
+        const float bodyHeights[5] = {
+            196.0f,                         // Cat 0: Language (3x2 grid) + Autostart + Admin + Portable
+            152.0f,                         // Cat 1: IP Mode (Local/Public) + Hide IP + Mbps + App Sort Order
+            108.0f + targetRows * 28.0f,    // Cat 2: Connection & Multi-IP Ping
+            262.0f,                         // Cat 3: Taskbar (incl. Slider) & Floating Widget Mode
+            122.0f                          // Cat 4: Hotkey, Data Folder, Reset All
+        };
+        float totalH = 0.0f;
+        for (int c = 0; c < 5; ++c) {
+            totalH += catHdrH + (uiState.setCatOpen[c] ? bodyHeights[c] : 0.0f) + catGap;
+        }
         float viewH = std::max(40.0f, contentBottom - contentTop);
         uiState.maxScroll = std::max(0.0f, totalH - viewH);
         float scroll = std::clamp(uiState.scrollOffset, 0.0f, uiState.maxScroll);
@@ -1220,213 +1240,335 @@ void UiRenderer::RenderMain(HWND hwnd, const TrafficSnapshot& snap, const AppCon
         m_mainRt->PushAxisAlignedClip({pad, contentTop, W - pad, contentBottom}, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
         float curY = contentTop - scroll;
         float rightEdge = W - pad - (uiState.maxScroll > 0 ? 6.0f : 0.0f);
+        auto addClippedHit = [&](D2D1_RECT_F r, HitAction a, int p = 0, const std::wstring& k = L"") {
+            D2D1_RECT_F cr = r;
+            cr.top = std::max(cr.top, contentTop);
+            cr.bottom = std::min(cr.bottom, contentBottom);
+            if (cr.bottom > cr.top) addHit(cr, a, p, k);
+        };
 
-        // --- Section 1: Connection & Multi-IP Ping (Optional) ---
-        D2D1_RECT_F pc = {pad, curY, rightEdge, curY + pingCardH};
-        if (pc.bottom >= contentTop && pc.top <= contentBottom) {
-            m_mainRt->FillRoundedRectangle(RRect(pc.left, pc.top, pc.right, pc.bottom, 10.0f), Brush(m_mainRt, Palette::BgCard));
-            m_mainRt->DrawRoundedRectangle(RRect(pc.left, pc.top, pc.right, pc.bottom, 10.0f), Brush(m_mainRt, Palette::Border), 1.0f);
+        const wchar_t* catTitles[5] = {
+            S.catGeneral, S.catPrivacy, S.catPing, S.catTaskbarWidget, S.catDataMaint
+        };
+        const wchar_t* catIcons[5] = {L"⚙", L"👁", L"📡", L"🖥", L"🗄"};
+        const wchar_t* hkTxt = (cfg.resetHotkey == HotkeyMode::CtrlShiftR) ? L"Ctrl+Shift+R"
+                             : (cfg.resetHotkey == HotkeyMode::CtrlAltR ? L"Ctrl+Alt+R" : L"Off");
+        std::wstring catBadges[5] = {
+            LangNativeName(cfg.lang),
+            std::wstring(cfg.showPublicIp ? S.ipPublic : S.ipLocal),
+            cfg.pingEnabled ? (std::to_wstring(cfg.pingTargets.size()) + L" • " + std::to_wstring(cfg.pingIntervalSec) + L"s") : S.pingDisabled,
+            cfg.showTaskbarWidget ? (cfg.tbPingSlider ? L"Slider" : S.tbPing) : S.quotaOff,
+            hkTxt
+        };
 
-            D2D1_RECT_F pSw = rtl ? D2D1::RectF(pc.left + 10, pc.top + 8, pc.left + 48, pc.top + 28)
-                                  : D2D1::RectF(pc.right - 48, pc.top + 8, pc.right - 10, pc.top + 28);
-            DrawToggleSwitch(m_mainRt, pSw, cfg.pingEnabled, isHov(HitAction::TogglePingEnabled));
-            DrawTextStr(m_mainRt, S.pingEnable, m_fmtBodyBold,
-                        rtl ? D2D1::RectF(pSw.right + 8, pc.top + 6, pc.right - 12, pc.top + 28)
-                            : D2D1::RectF(pc.left + 12, pc.top + 6, pSw.left - 8, pc.top + 28),
-                        Palette::White, rtl, DWRITE_TEXT_ALIGNMENT_LEADING);
-            addHit({pc.left + 8, pc.top + 6, pc.right - 8, pc.top + 30}, HitAction::TogglePingEnabled);
+        for (int c = 0; c < 5; ++c) {
+            bool open = uiState.setCatOpen[c];
+            float cardH = catHdrH + (open ? bodyHeights[c] : 0.0f);
+            D2D1_RECT_F card = {pad, curY, rightEdge, curY + cardH};
+            if (card.bottom >= contentTop && card.top <= contentBottom) {
+                m_mainRt->FillRoundedRectangle(RRect(card.left, card.top, card.right, card.bottom, 10.0f),
+                                               Brush(m_mainRt, Palette::BgCard));
+                m_mainRt->DrawRoundedRectangle(RRect(card.left, card.top, card.right, card.bottom, 10.0f),
+                                               Brush(m_mainRt, open ? Palette::BorderActive : Palette::Border), 1.0f);
 
-            // Add IP/Domain input + "+ Add"
-            float py = pc.top + 36.0f;
-            D2D1_RECT_F pAdd = rtl ? D2D1::RectF(pc.left + 10, py, pc.left + 76, py + 26)
-                                   : D2D1::RectF(pc.right - 76, py, pc.right - 10, py + 26);
-            m_mainRt->FillRoundedRectangle(RRect(pAdd.left, pAdd.top, pAdd.right, pAdd.bottom, 6.0f), Brush(m_mainRt, Palette::Green));
-            DrawTextStr(m_mainRt, S.pingAddBtn, m_fmtTiny, pAdd, Palette::BgHeader, rtl, DWRITE_TEXT_ALIGNMENT_CENTER);
-            addHit(pAdd, HitAction::AddPingTarget);
+                // Category header
+                D2D1_RECT_F hdr = {card.left, card.top, card.right, card.top + catHdrH};
+                if (isHov(HitAction::ToggleSettingsCat, c)) {
+                    m_mainRt->FillRoundedRectangle(RRect(hdr.left + 1, hdr.top + 1, hdr.right - 1, hdr.bottom - 1, 9.0f),
+                                                   Brush(m_mainRt, Palette::BgCardHover));
+                }
+                std::wstring hTitle = std::wstring(catIcons[c]) + L"  " + catTitles[c];
+                D2D1_RECT_F chevR = rtl ? D2D1::RectF(hdr.left + 8, hdr.top, hdr.left + 28, hdr.bottom)
+                                        : D2D1::RectF(hdr.right - 28, hdr.top, hdr.right - 8, hdr.bottom);
+                DrawTextStr(m_mainRt, open ? L"▾" : L"▸", m_fmtSmall, chevR, Palette::Green, false, DWRITE_TEXT_ALIGNMENT_CENTER);
 
-            D2D1_RECT_F pInp = rtl ? D2D1::RectF(pAdd.right + 6, py, pAdd.right + 150, py + 26)
-                                   : D2D1::RectF(pAdd.left - 150, py, pAdd.left - 6, py + 26);
-            m_mainRt->FillRoundedRectangle(RRect(pInp.left, pInp.top, pInp.right, pInp.bottom, 6.0f), Brush(m_mainRt, Palette::BgHeader));
-            m_mainRt->DrawRoundedRectangle(RRect(pInp.left, pInp.top, pInp.right, pInp.bottom, 6.0f),
-                                           Brush(m_mainRt, uiState.focusedField == TextFieldId::PingTarget ? Palette::Green : Palette::Border), 1.3f);
-            std::wstring pDisp = uiState.pingInputText + (uiState.focusedField == TextFieldId::PingTarget ? L"|" : L"");
-            DrawTextStr(m_mainRt, pDisp, m_fmtSmall, pInp, Palette::White, false, DWRITE_TEXT_ALIGNMENT_CENTER);
-            addHit(pInp, HitAction::FocusField, static_cast<int>(TextFieldId::PingTarget));
+                D2D1_RECT_F bdgR = rtl ? D2D1::RectF(chevR.right + 4, hdr.top + 7, chevR.right + 96, hdr.bottom - 7)
+                                       : D2D1::RectF(chevR.left - 96, hdr.top + 7, chevR.left - 4, hdr.bottom - 7);
+                m_mainRt->FillRoundedRectangle(RRect(bdgR.left, bdgR.top, bdgR.right, bdgR.bottom, 6.0f),
+                                               Brush(m_mainRt, Palette::BgHeader));
+                DrawTextStr(m_mainRt, catBadges[c], m_fmtTiny, bdgR, Palette::TextSecondary, rtl, DWRITE_TEXT_ALIGNMENT_CENTER);
 
-            DrawTextStr(m_mainRt, S.pingTargetLbl, m_fmtTiny,
-                        rtl ? D2D1::RectF(pInp.right + 6, py, pc.right - 12, py + 26)
-                            : D2D1::RectF(pc.left + 12, py, pInp.left - 6, py + 26),
-                        Palette::TextSecondary, rtl, DWRITE_TEXT_ALIGNMENT_LEADING);
+                D2D1_RECT_F titR = rtl ? D2D1::RectF(bdgR.right + 8, hdr.top, hdr.right - 12, hdr.bottom)
+                                       : D2D1::RectF(hdr.left + 12, hdr.top, bdgR.left - 8, hdr.bottom);
+                DrawTextStr(m_mainRt, hTitle, m_fmtBodyBold, titR, Palette::White, rtl, DWRITE_TEXT_ALIGNMENT_LEADING);
+                addClippedHit(hdr, HitAction::ToggleSettingsCat, c);
 
-            // Ping Interval (1s | 2s | 5s)
-            py += 32.0f;
-            const int ivals[3] = {1, 2, 5};
-            const wchar_t* iLbls[3] = {L"1s", L"2s", L"5s"};
-            float ix = rtl ? (pc.right - 12) : (pc.left + 12);
-            DrawTextStr(m_mainRt, S.pingIntervalLbl, m_fmtTiny,
-                        rtl ? D2D1::RectF(ix - 74, py, ix, py + 24) : D2D1::RectF(ix, py, ix + 74, py + 24),
-                        Palette::TextSecondary, rtl, DWRITE_TEXT_ALIGNMENT_LEADING);
-            ix += rtl ? -78.0f : 78.0f;
-            for (int i = 0; i < 3; ++i) {
-                D2D1_RECT_F ir = rtl ? D2D1::RectF(ix - 36, py, ix, py + 24) : D2D1::RectF(ix, py, ix + 36, py + 24);
-                bool sel = (cfg.pingIntervalSec == ivals[i]);
-                m_mainRt->FillRoundedRectangle(RRect(ir.left, ir.top, ir.right, ir.bottom, 5.0f),
-                                               Brush(m_mainRt, sel ? Color(0x2EE58C, 0.22f) : Palette::BgHeader));
-                DrawTextStr(m_mainRt, iLbls[i], m_fmtTiny, ir, sel ? Palette::Green : Palette::TextSecondary, false, DWRITE_TEXT_ALIGNMENT_CENTER);
-                addHit(ir, HitAction::SetPingInterval, ivals[i]);
-                ix += rtl ? -40.0f : 40.0f;
-            }
+                if (open) {
+                    m_mainRt->DrawLine(D2D1::Point2F(card.left + 10, hdr.bottom),
+                                       D2D1::Point2F(card.right - 10, hdr.bottom),
+                                       Brush(m_mainRt, Palette::Divider), 1.0f);
 
-            // Multi-IP target rows
-            py += 30.0f;
-            if (cfg.pingTargets.empty()) {
-                DrawTextStr(m_mainRt, S.pingNoTargets, m_fmtTiny, {pc.left + 12, py, pc.right - 12, py + 24},
-                            Palette::TextMuted, rtl, DWRITE_TEXT_ALIGNMENT_CENTER);
-            } else {
-                for (size_t i = 0; i < cfg.pingTargets.size(); ++i) {
-                    D2D1_RECT_F tr = {pc.left + 10, py + i * 28.0f, pc.right - 10, py + i * 28.0f + 24.0f};
-                    bool isPrim = (static_cast<int>(i) == cfg.primaryPingIdx);
-                    m_mainRt->FillRoundedRectangle(RRect(tr.left, tr.top, tr.right, tr.bottom, 5.0f),
-                                                   Brush(m_mainRt, isPrim ? Color(0x2EE58C, 0.12f) : Palette::BgHeader));
+                    float sy = hdr.bottom + 8.0f;
+                    auto drawSubToggle = [&](const wchar_t* label, bool state, HitAction act) {
+                        D2D1_RECT_F rr = {card.left + 10, sy, card.right - 10, sy + 32.0f};
+                        m_mainRt->FillRoundedRectangle(RRect(rr.left, rr.top, rr.right, rr.bottom, 7.0f),
+                                                       Brush(m_mainRt, isHov(act) ? Palette::BgElevated : Palette::BgHeader));
+                        D2D1_RECT_F sw = rtl ? D2D1::RectF(rr.left + 8, rr.top + 6, rr.left + 46, rr.top + 26)
+                                             : D2D1::RectF(rr.right - 46, rr.top + 6, rr.right - 8, rr.top + 26);
+                        DrawToggleSwitch(m_mainRt, sw, state, isHov(act));
+                        D2D1_RECT_F tr = rtl ? D2D1::RectF(sw.right + 8, rr.top, rr.right - 10, rr.bottom)
+                                             : D2D1::RectF(rr.left + 10, rr.top, sw.left - 8, rr.bottom);
+                        DrawTextStr(m_mainRt, label, m_fmtTiny, tr, Palette::White, rtl, DWRITE_TEXT_ALIGNMENT_LEADING);
+                        addClippedHit(rr, act);
+                        sy += 36.0f;
+                    };
 
-                    D2D1_RECT_F delR = rtl ? D2D1::RectF(tr.left + 4, tr.top + 2, tr.left + 24, tr.bottom - 2)
-                                           : D2D1::RectF(tr.right - 24, tr.top + 2, tr.right - 4, tr.bottom - 2);
-                    DrawTextStr(m_mainRt, L"✕", m_fmtTiny, delR, Palette::RedBright, false, DWRITE_TEXT_ALIGNMENT_CENTER);
-                    addHit(delR, HitAction::RemovePingTarget, static_cast<int>(i));
+                    if (c == 0) {
+                        // Language label + 3x2 grid of 6 languages
+                        DrawTextStr(m_mainRt, S.setLang, m_fmtTiny, {card.left + 12, sy, card.right - 12, sy + 18},
+                                    Palette::TextSecondary, rtl, DWRITE_TEXT_ALIGNMENT_LEADING);
+                        sy += 20.0f;
+                        float lw = ((card.right - card.left) - 32.0f) / 3.0f;
+                        const Lang langOrder[6] = {Lang::FA, Lang::EN, Lang::AR, Lang::RU, Lang::ZH, Lang::HI};
+                        for (int li = 0; li < 6; ++li) {
+                            int col = li % 3, row = li / 3;
+                            float lx = card.left + 10.0f + col * (lw + 6.0f);
+                            float ly = sy + row * 30.0f;
+                            D2D1_RECT_F lr = {lx, ly, lx + lw, ly + 25.0f};
+                            bool sel = (cfg.lang == langOrder[li]);
+                            bool hov = isHov(HitAction::SetLang, static_cast<int>(langOrder[li]));
+                            m_mainRt->FillRoundedRectangle(RRect(lr.left, lr.top, lr.right, lr.bottom, 6.0f),
+                                                           Brush(m_mainRt, sel ? Color(0x2EE58C, 0.22f) : (hov ? Palette::BgElevated : Palette::BgHeader)));
+                            m_mainRt->DrawRoundedRectangle(RRect(lr.left, lr.top, lr.right, lr.bottom, 6.0f),
+                                                           Brush(m_mainRt, sel ? Palette::Green : Palette::Border), 1.0f);
+                            DrawTextStr(m_mainRt, LangNativeName(langOrder[li]), m_fmtTiny, lr,
+                                        sel ? Palette::Green : Palette::White, false, DWRITE_TEXT_ALIGNMENT_CENTER);
+                            addClippedHit(lr, HitAction::SetLang, static_cast<int>(langOrder[li]));
+                        }
+                        sy += 64.0f;
+                        drawSubToggle(S.setAutostart, cfg.autoStart, HitAction::ToggleAutoStart);
+                        // Admin task button row
+                        D2D1_RECT_F admR = {card.left + 10, sy, card.right - 10, sy + 32.0f};
+                        m_mainRt->FillRoundedRectangle(RRect(admR.left, admR.top, admR.right, admR.bottom, 7.0f),
+                                                       Brush(m_mainRt, isHov(HitAction::InstallAdminTask) ? Palette::BgElevated : Palette::BgHeader));
+                        D2D1_RECT_F abtn = rtl ? D2D1::RectF(admR.left + 8, admR.top + 5, admR.left + 88, admR.bottom - 5)
+                                               : D2D1::RectF(admR.right - 88, admR.top + 5, admR.right - 8, admR.bottom - 5);
+                        m_mainRt->FillRoundedRectangle(RRect(abtn.left, abtn.top, abtn.right, abtn.bottom, 5.0f),
+                                                       Brush(m_mainRt, uiState.adminTaskActive ? Color(0x2EE58C, 0.18f) : Palette::BgCardHover));
+                        DrawTextStr(m_mainRt, uiState.adminTaskActive ? L"✓" : S.adminBannerBtn, m_fmtTiny, abtn,
+                                    uiState.adminTaskActive ? Palette::Green : Palette::White, rtl, DWRITE_TEXT_ALIGNMENT_CENTER);
+                        DrawTextStr(m_mainRt, S.setAdminTask, m_fmtTiny,
+                                    rtl ? D2D1::RectF(abtn.right + 8, admR.top, admR.right - 10, admR.bottom)
+                                        : D2D1::RectF(admR.left + 10, admR.top, abtn.left - 8, admR.bottom),
+                                    Palette::White, rtl, DWRITE_TEXT_ALIGNMENT_LEADING);
+                        addClippedHit(admR, HitAction::InstallAdminTask);
+                        sy += 36.0f;
+                        drawSubToggle(S.setPortable, cfg.portableMode, HitAction::TogglePortable);
+                    } else if (c == 1) {
+                        // Privacy, Header IP Display & Stable App Sorting
+                        auto drawTwoPillRow = [&](const wchar_t* lbl, const wchar_t* optA, const wchar_t* optB,
+                                                  bool selB, HitAction act) {
+                            D2D1_RECT_F rr = {card.left + 10, sy, card.right - 10, sy + 32.0f};
+                            m_mainRt->FillRoundedRectangle(RRect(rr.left, rr.top, rr.right, rr.bottom, 7.0f), Brush(m_mainRt, Palette::BgHeader));
+                            float pw = 76.0f;
+                            D2D1_RECT_F p1 = rtl ? D2D1::RectF(rr.left + 6, rr.top + 4, rr.left + 6 + pw, rr.bottom - 4)
+                                                 : D2D1::RectF(rr.right - 12 - 2 * pw, rr.top + 4, rr.right - 12 - pw, rr.bottom - 4);
+                            D2D1_RECT_F p2 = rtl ? D2D1::RectF(p1.right + 4, rr.top + 4, p1.right + 4 + pw, rr.bottom - 4)
+                                                 : D2D1::RectF(p1.right + 4, rr.top + 4, rr.right - 6, rr.bottom - 4);
+                            m_mainRt->FillRoundedRectangle(RRect(p1.left, p1.top, p1.right, p1.bottom, 5.0f),
+                                                           Brush(m_mainRt, !selB ? Color(0x2EE58C, 0.22f) : Palette::BgCard));
+                            m_mainRt->FillRoundedRectangle(RRect(p2.left, p2.top, p2.right, p2.bottom, 5.0f),
+                                                           Brush(m_mainRt, selB ? Color(0x38BDF8, 0.22f) : Palette::BgCard));
+                            DrawTextStr(m_mainRt, optA, m_fmtTiny, p1, !selB ? Palette::Green : Palette::TextSecondary, rtl, DWRITE_TEXT_ALIGNMENT_CENTER);
+                            DrawTextStr(m_mainRt, optB, m_fmtTiny, p2, selB ? Palette::Blue : Palette::TextSecondary, rtl, DWRITE_TEXT_ALIGNMENT_CENTER);
+                            D2D1_RECT_F tr = rtl ? D2D1::RectF(p2.right + 8, rr.top, rr.right - 10, rr.bottom)
+                                                 : D2D1::RectF(rr.left + 10, rr.top, p1.left - 8, rr.bottom);
+                            DrawTextStr(m_mainRt, lbl, m_fmtTiny, tr, Palette::White, rtl, DWRITE_TEXT_ALIGNMENT_LEADING);
+                            addClippedHit(rr, act);
+                            sy += 36.0f;
+                        };
+                        drawTwoPillRow(S.ipModeLbl, S.ipLocal, S.ipPublic, cfg.showPublicIp, HitAction::ToggleShowPublicIp);
+                        drawSubToggle(S.hideIp, cfg.hideIp, HitAction::ToggleHideIp);
+                        drawSubToggle(S.setUnitBits, cfg.speedInBits, HitAction::ToggleBitsUnit);
+                        drawTwoPillRow(S.sortOrderLbl, S.sortHighLow, S.sortLowHigh, cfg.appSortAsc, HitAction::ToggleAppSortOrder);
+                    } else if (c == 2) {
+                        // Connection & Multi-IP Ping
+                        drawSubToggle(S.pingEnable, cfg.pingEnabled, HitAction::TogglePingEnabled);
 
-                    D2D1_RECT_F starR = rtl ? D2D1::RectF(tr.right - 24, tr.top + 2, tr.right - 4, tr.bottom - 2)
-                                            : D2D1::RectF(tr.left + 4, tr.top + 2, tr.left + 24, tr.bottom - 2);
-                    DrawTextStr(m_mainRt, isPrim ? L"★" : L"☆", m_fmtTiny, starR, isPrim ? Palette::Green : Palette::TextMuted, false, DWRITE_TEXT_ALIGNMENT_CENTER);
-                    addHit(starR, HitAction::SetPrimaryPingTarget, static_cast<int>(i));
+                        D2D1_RECT_F pAdd = rtl ? D2D1::RectF(card.left + 10, sy, card.left + 76, sy + 26)
+                                               : D2D1::RectF(card.right - 76, sy, card.right - 10, sy + 26);
+                        m_mainRt->FillRoundedRectangle(RRect(pAdd.left, pAdd.top, pAdd.right, pAdd.bottom, 6.0f), Brush(m_mainRt, Palette::Green));
+                        DrawTextStr(m_mainRt, S.pingAddBtn, m_fmtTiny, pAdd, Palette::BgHeader, rtl, DWRITE_TEXT_ALIGNMENT_CENTER);
+                        addClippedHit(pAdd, HitAction::AddPingTarget);
 
-                    PingHealth h = PingHealth::Disabled;
-                    int ms = -1;
-                    if (cfg.pingEnabled && i < snap.ping.targets.size()) {
-                        h = snap.ping.targets[i].health;
-                        ms = snap.ping.targets[i].latencyMs;
-                    }
-                    Color pCol = Palette::TextMuted;
-                    std::wstring msTxt = S.pingDisabled;
-                    if (cfg.pingEnabled) {
-                        if (h == PingHealth::Online) { pCol = Palette::Green; msTxt = L"● " + std::to_wstring(ms) + L" ms"; }
-                        else if (h == PingHealth::HighLatency) { pCol = Palette::Amber; msTxt = L"● " + std::to_wstring(ms) + L" ms"; }
-                        else if (h == PingHealth::Offline) { pCol = Palette::RedBright; msTxt = L"● Timeout"; }
-                        else { msTxt = L"● ..."; }
-                    }
+                        D2D1_RECT_F pInp = rtl ? D2D1::RectF(pAdd.right + 6, sy, pAdd.right + 150, sy + 26)
+                                               : D2D1::RectF(pAdd.left - 150, sy, pAdd.left - 6, sy + 26);
+                        m_mainRt->FillRoundedRectangle(RRect(pInp.left, pInp.top, pInp.right, pInp.bottom, 6.0f), Brush(m_mainRt, Palette::BgHeader));
+                        m_mainRt->DrawRoundedRectangle(RRect(pInp.left, pInp.top, pInp.right, pInp.bottom, 6.0f),
+                                                       Brush(m_mainRt, uiState.focusedField == TextFieldId::PingTarget ? Palette::Green : Palette::Border), 1.3f);
+                        std::wstring pDisp = uiState.pingInputText + (uiState.focusedField == TextFieldId::PingTarget ? L"|" : L"");
+                        DrawTextStr(m_mainRt, pDisp, m_fmtSmall, pInp, Palette::White, false, DWRITE_TEXT_ALIGNMENT_CENTER);
+                        addClippedHit(pInp, HitAction::FocusField, static_cast<int>(TextFieldId::PingTarget));
 
-                    if (rtl) {
-                        DrawTextStr(m_mainRt, cfg.pingTargets[i], m_fmtSmall, {delR.right + 86, tr.top, starR.left - 6, tr.bottom},
-                                    Palette::White, false, DWRITE_TEXT_ALIGNMENT_TRAILING);
-                        DrawTextStr(m_mainRt, msTxt, m_fmtTiny, {delR.right + 6, tr.top, delR.right + 84, tr.bottom},
-                                    pCol, false, DWRITE_TEXT_ALIGNMENT_LEADING);
-                    } else {
-                        DrawTextStr(m_mainRt, cfg.pingTargets[i], m_fmtSmall, {starR.right + 6, tr.top, delR.left - 86, tr.bottom},
-                                    Palette::White, false, DWRITE_TEXT_ALIGNMENT_LEADING);
-                        DrawTextStr(m_mainRt, msTxt, m_fmtTiny, {delR.left - 84, tr.top, delR.left - 6, tr.bottom},
-                                    pCol, false, DWRITE_TEXT_ALIGNMENT_TRAILING);
+                        DrawTextStr(m_mainRt, S.pingTargetLbl, m_fmtTiny,
+                                    rtl ? D2D1::RectF(pInp.right + 6, sy, card.right - 12, sy + 26)
+                                        : D2D1::RectF(card.left + 12, sy, pInp.left - 6, sy + 26),
+                                    Palette::TextSecondary, rtl, DWRITE_TEXT_ALIGNMENT_LEADING);
+
+                        sy += 32.0f;
+                        const int ivals[3] = {1, 2, 5};
+                        const wchar_t* iLbls[3] = {L"1s", L"2s", L"5s"};
+                        float ix = rtl ? (card.right - 12) : (card.left + 12);
+                        DrawTextStr(m_mainRt, S.pingIntervalLbl, m_fmtTiny,
+                                    rtl ? D2D1::RectF(ix - 82, sy, ix, sy + 24) : D2D1::RectF(ix, sy, ix + 82, sy + 24),
+                                    Palette::TextSecondary, rtl, DWRITE_TEXT_ALIGNMENT_LEADING);
+                        ix += rtl ? -86.0f : 86.0f;
+                        for (int i = 0; i < 3; ++i) {
+                            D2D1_RECT_F ir = rtl ? D2D1::RectF(ix - 36, sy, ix, sy + 24) : D2D1::RectF(ix, sy, ix + 36, sy + 24);
+                            bool sel = (cfg.pingIntervalSec == ivals[i]);
+                            m_mainRt->FillRoundedRectangle(RRect(ir.left, ir.top, ir.right, ir.bottom, 5.0f),
+                                                           Brush(m_mainRt, sel ? Color(0x2EE58C, 0.22f) : Palette::BgHeader));
+                            DrawTextStr(m_mainRt, iLbls[i], m_fmtTiny, ir, sel ? Palette::Green : Palette::TextSecondary, false, DWRITE_TEXT_ALIGNMENT_CENTER);
+                            addClippedHit(ir, HitAction::SetPingInterval, ivals[i]);
+                            ix += rtl ? -40.0f : 40.0f;
+                        }
+
+                        sy += 30.0f;
+                        if (cfg.pingTargets.empty()) {
+                            DrawTextStr(m_mainRt, S.pingNoTargets, m_fmtTiny, {card.left + 12, sy, card.right - 12, sy + 24},
+                                        Palette::TextMuted, rtl, DWRITE_TEXT_ALIGNMENT_CENTER);
+                        } else {
+                            for (size_t i = 0; i < cfg.pingTargets.size(); ++i) {
+                                D2D1_RECT_F tr = {card.left + 10, sy + i * 28.0f, card.right - 10, sy + i * 28.0f + 24.0f};
+                                bool isPrim = (static_cast<int>(i) == cfg.primaryPingIdx);
+                                m_mainRt->FillRoundedRectangle(RRect(tr.left, tr.top, tr.right, tr.bottom, 5.0f),
+                                                               Brush(m_mainRt, isPrim ? Color(0x2EE58C, 0.12f) : Palette::BgHeader));
+
+                                D2D1_RECT_F delR = rtl ? D2D1::RectF(tr.left + 4, tr.top + 2, tr.left + 24, tr.bottom - 2)
+                                                       : D2D1::RectF(tr.right - 24, tr.top + 2, tr.right - 4, tr.bottom - 2);
+                                DrawTextStr(m_mainRt, L"✕", m_fmtTiny, delR, Palette::RedBright, false, DWRITE_TEXT_ALIGNMENT_CENTER);
+                                addClippedHit(delR, HitAction::RemovePingTarget, static_cast<int>(i));
+
+                                D2D1_RECT_F starR = rtl ? D2D1::RectF(tr.right - 24, tr.top + 2, tr.right - 4, tr.bottom - 2)
+                                                        : D2D1::RectF(tr.left + 4, tr.top + 2, tr.left + 24, tr.bottom - 2);
+                                DrawTextStr(m_mainRt, isPrim ? L"★" : L"☆", m_fmtTiny, starR, isPrim ? Palette::Green : Palette::TextMuted, false, DWRITE_TEXT_ALIGNMENT_CENTER);
+                                addClippedHit(starR, HitAction::SetPrimaryPingTarget, static_cast<int>(i));
+
+                                PingHealth h = PingHealth::Disabled;
+                                int ms = -1;
+                                if (cfg.pingEnabled && i < snap.ping.targets.size()) {
+                                    h = snap.ping.targets[i].health;
+                                    ms = snap.ping.targets[i].latencyMs;
+                                }
+                                Color pCol = Palette::TextMuted;
+                                std::wstring msTxt = S.pingDisabled;
+                                if (cfg.pingEnabled) {
+                                    if (h == PingHealth::Online) { pCol = Palette::Green; msTxt = L"● " + std::to_wstring(ms) + L" ms"; }
+                                    else if (h == PingHealth::HighLatency) { pCol = Palette::Amber; msTxt = L"● " + std::to_wstring(ms) + L" ms"; }
+                                    else if (h == PingHealth::Offline) { pCol = Palette::RedBright; msTxt = L"● Timeout"; }
+                                    else { msTxt = L"● ..."; }
+                                }
+                                std::wstring numHost = std::to_wstring(i + 1) + L". " + cfg.pingTargets[i];
+                                if (rtl) {
+                                    DrawTextStr(m_mainRt, numHost, m_fmtSmall, {delR.right + 86, tr.top, starR.left - 6, tr.bottom},
+                                                Palette::White, false, DWRITE_TEXT_ALIGNMENT_TRAILING);
+                                    DrawTextStr(m_mainRt, msTxt, m_fmtTiny, {delR.right + 6, tr.top, delR.right + 84, tr.bottom},
+                                                pCol, false, DWRITE_TEXT_ALIGNMENT_LEADING);
+                                } else {
+                                    DrawTextStr(m_mainRt, numHost, m_fmtSmall, {starR.right + 6, tr.top, delR.left - 86, tr.bottom},
+                                                Palette::White, false, DWRITE_TEXT_ALIGNMENT_LEADING);
+                                    DrawTextStr(m_mainRt, msTxt, m_fmtTiny, {delR.left - 84, tr.top, delR.left - 6, tr.bottom},
+                                                pCol, false, DWRITE_TEXT_ALIGNMENT_TRAILING);
+                                }
+                            }
+                        }
+                    } else if (c == 3) {
+                        // Taskbar Readout (incl. Ping Slider) & Floating Widget Mode
+                        drawSubToggle(S.tbEnable, cfg.showTaskbarWidget, HitAction::ToggleTaskbarWidget);
+
+                        struct TbChk { const wchar_t* lbl; bool checked; HitAction act; };
+                        TbChk chks[5] = {
+                            {S.tbPing,       cfg.tbShowPing,   HitAction::ToggleTbShowPing},
+                            {S.tbPingSlider, cfg.tbPingSlider, HitAction::ToggleTbPingSlider},
+                            {S.tbDl,         cfg.tbShowDl,     HitAction::ToggleTbShowDl},
+                            {S.tbUl,         cfg.tbShowUl,     HitAction::ToggleTbShowUl},
+                            {S.tbData,       cfg.tbShowData,   HitAction::ToggleTbShowData}
+                        };
+                        float halfW = ((card.right - card.left) - 24.0f) * 0.5f;
+                        for (int i = 0; i < 5; ++i) {
+                            int col = i % 2, row = i / 2;
+                            float cx0 = card.left + 10.0f + (rtl ? (1 - col) : col) * (halfW + 4.0f);
+                            float cy0 = sy + row * 28.0f;
+                            D2D1_RECT_F cr = {cx0, cy0, cx0 + halfW, cy0 + 24.0f};
+                            D2D1_RECT_F box = rtl ? D2D1::RectF(cr.right - 20, cr.top + 3, cr.right - 2, cr.top + 21)
+                                                  : D2D1::RectF(cr.left + 2, cr.top + 3, cr.left + 20, cr.top + 21);
+                            DrawCheckbox(m_mainRt, box, chks[i].checked, isHov(chks[i].act));
+                            DrawTextStr(m_mainRt, chks[i].lbl, m_fmtTiny,
+                                        rtl ? D2D1::RectF(cr.left + 2, cr.top, box.left - 5, cr.bottom)
+                                            : D2D1::RectF(box.right + 5, cr.top, cr.right - 2, cr.bottom),
+                                        Palette::White, rtl, DWRITE_TEXT_ALIGNMENT_LEADING);
+                            addClippedHit(cr, chks[i].act);
+                        }
+                        sy += 86.0f;
+
+                        // Data source selector
+                        DrawTextStr(m_mainRt, S.tbSourceLbl, m_fmtTiny,
+                                    rtl ? D2D1::RectF(card.right - 84, sy, card.right - 12, sy + 24)
+                                        : D2D1::RectF(card.left + 12, sy, card.left + 84, sy + 24),
+                                    Palette::TextSecondary, rtl, DWRITE_TEXT_ALIGNMENT_LEADING);
+                        const wchar_t* dsLbls[3] = {S.session, S.today, S.widgetWatch};
+                        float dsw = ((card.right - card.left) - 96.0f - 10.0f) / 3.0f;
+                        for (int i = 0; i < 3; ++i) {
+                            float dx = (rtl ? (card.left + 10.0f) : (card.left + 88.0f)) + i * (dsw + 5.0f);
+                            D2D1_RECT_F dr = {dx, sy, dx + dsw, sy + 24.0f};
+                            bool sel = (static_cast<int>(cfg.tbDataSource) == i);
+                            m_mainRt->FillRoundedRectangle(RRect(dr.left, dr.top, dr.right, dr.bottom, 5.0f),
+                                                           Brush(m_mainRt, sel ? Color(0x38BDF8, 0.22f) : Palette::BgHeader));
+                            DrawTextStr(m_mainRt, dsLbls[i], m_fmtTiny, dr, sel ? Palette::Blue : Palette::TextSecondary, rtl, DWRITE_TEXT_ALIGNMENT_CENTER);
+                            addClippedHit(dr, HitAction::SetTbDataSource, i);
+                        }
+                        sy += 30.0f;
+
+                        drawSubToggle(S.setWidget, cfg.showWidget, HitAction::ToggleWidget);
+
+                        // Widget mode selector (All | Watch | Ping)
+                        DrawTextStr(m_mainRt, S.setWidgetMode, m_fmtTiny,
+                                    rtl ? D2D1::RectF(card.right - 110, sy, card.right - 12, sy + 24)
+                                        : D2D1::RectF(card.left + 12, sy, card.left + 110, sy + 24),
+                                    Palette::TextSecondary, rtl, DWRITE_TEXT_ALIGNMENT_LEADING);
+                        const wchar_t* wmLbls[3] = {S.widgetAll, S.widgetWatch, S.widgetPings};
+                        float wmw = ((card.right - card.left) - 122.0f - 10.0f) / 3.0f;
+                        for (int i = 0; i < 3; ++i) {
+                            float wx = (rtl ? (card.left + 10.0f) : (card.left + 114.0f)) + i * (wmw + 5.0f);
+                            D2D1_RECT_F wr = {wx, sy, wx + wmw, sy + 24.0f};
+                            bool sel = (static_cast<int>(cfg.widgetMode) == i);
+                            m_mainRt->FillRoundedRectangle(RRect(wr.left, wr.top, wr.right, wr.bottom, 5.0f),
+                                                           Brush(m_mainRt, sel ? Color(0x2EE58C, 0.22f) : Palette::BgHeader));
+                            DrawTextStr(m_mainRt, wmLbls[i], m_fmtTiny, wr, sel ? Palette::Green : Palette::TextSecondary, rtl, DWRITE_TEXT_ALIGNMENT_CENTER);
+                            addClippedHit(wr, HitAction::SetWidgetMode, i);
+                        }
+                        sy += 30.0f;
+
+                        drawSubToggle(S.setTopMost, cfg.widgetTopMost, HitAction::ToggleTopMost);
+                    } else if (c == 4) {
+                        // Hotkey, Open Data Folder & Reset All Stats
+                        auto drawBtnRow = [&](const wchar_t* lbl, const wchar_t* btnTxt, HitAction act, int pay, Color bg, Color fg) {
+                            D2D1_RECT_F rr = {card.left + 10, sy, card.right - 10, sy + 32.0f};
+                            m_mainRt->FillRoundedRectangle(RRect(rr.left, rr.top, rr.right, rr.bottom, 7.0f),
+                                                           Brush(m_mainRt, isHov(act, pay) ? Palette::BgElevated : Palette::BgHeader));
+                            D2D1_RECT_F br = rtl ? D2D1::RectF(rr.left + 6, rr.top + 4, rr.left + 96, rr.bottom - 4)
+                                                 : D2D1::RectF(rr.right - 96, rr.top + 4, rr.right - 6, rr.bottom - 4);
+                            m_mainRt->FillRoundedRectangle(RRect(br.left, br.top, br.right, br.bottom, 5.0f), Brush(m_mainRt, bg));
+                            DrawTextStr(m_mainRt, btnTxt, m_fmtTiny, br, fg, rtl, DWRITE_TEXT_ALIGNMENT_CENTER);
+                            D2D1_RECT_F tr = rtl ? D2D1::RectF(br.right + 8, rr.top, rr.right - 10, rr.bottom)
+                                                 : D2D1::RectF(rr.left + 10, rr.top, br.left - 8, rr.bottom);
+                            DrawTextStr(m_mainRt, lbl, m_fmtTiny, tr, Palette::White, rtl, DWRITE_TEXT_ALIGNMENT_LEADING);
+                            addClippedHit(rr, act, pay);
+                            sy += 36.0f;
+                        };
+                        drawBtnRow(S.setHotkey, hkTxt, HitAction::CycleHotkey, 0, Palette::BgElevated, Palette::White);
+                        drawBtnRow(S.openDataFolder, S.openFolder, HitAction::OpenDataDir, 0, Palette::BgElevated, Palette::White);
+
+                        D2D1_RECT_F rstAll = {card.left + 10, sy, card.right - 10, sy + 32.0f};
+                        m_mainRt->FillRoundedRectangle(RRect(rstAll.left, rstAll.top, rstAll.right, rstAll.bottom, 7.0f),
+                                                       Brush(m_mainRt, isHov(HitAction::PromptReset, static_cast<int>(ConfirmTarget::AllStats))
+                                                             ? Color(0xEF4444, 0.28f) : Color(0xEF4444, 0.16f)));
+                        DrawTextStr(m_mainRt, S.resetAllStats, m_fmtSmall, rstAll, Palette::RedBright, rtl, DWRITE_TEXT_ALIGNMENT_CENTER);
+                        addClippedHit(rstAll, HitAction::PromptReset, static_cast<int>(ConfirmTarget::AllStats));
                     }
                 }
             }
-        }
-
-        curY += pingCardH + 8.0f;
-
-        // --- Section 2: Customizable Taskbar / Tray Readout (Next to Clock) ---
-        D2D1_RECT_F tc = {pad, curY, rightEdge, curY + tbCardH};
-        m_mainRt->FillRoundedRectangle(RRect(tc.left, tc.top, tc.right, tc.bottom, 10.0f), Brush(m_mainRt, Palette::BgCard));
-        m_mainRt->DrawRoundedRectangle(RRect(tc.left, tc.top, tc.right, tc.bottom, 10.0f), Brush(m_mainRt, Palette::Border), 1.0f);
-
-        D2D1_RECT_F tSw = rtl ? D2D1::RectF(tc.left + 10, tc.top + 8, tc.left + 48, tc.top + 28)
-                              : D2D1::RectF(tc.right - 48, tc.top + 8, tc.right - 10, tc.top + 28);
-        DrawToggleSwitch(m_mainRt, tSw, cfg.showTaskbarWidget, isHov(HitAction::ToggleTaskbarWidget));
-        DrawTextStr(m_mainRt, S.secTaskbar, m_fmtBodyBold,
-                    rtl ? D2D1::RectF(tSw.right + 8, tc.top + 6, tc.right - 12, tc.top + 28)
-                        : D2D1::RectF(tc.left + 12, tc.top + 6, tSw.left - 8, tc.top + 28),
-                    Palette::White, rtl, DWRITE_TEXT_ALIGNMENT_LEADING);
-        addHit({tc.left + 8, tc.top + 6, tc.right - 8, tc.top + 30}, HitAction::ToggleTaskbarWidget);
-
-        // 4 Checkboxes in 2x2 grid: [ ] Ping | [ ] Download | [ ] Upload | [ ] Data used
-        struct TbChk { const wchar_t* lbl; bool checked; HitAction act; };
-        TbChk chks[4] = {
-            {S.tbPing, cfg.tbShowPing, HitAction::ToggleTbShowPing},
-            {S.tbDl,   cfg.tbShowDl,   HitAction::ToggleTbShowDl},
-            {S.tbUl,   cfg.tbShowUl,   HitAction::ToggleTbShowUl},
-            {S.tbData, cfg.tbShowData, HitAction::ToggleTbShowData}
-        };
-        float halfW = ((tc.right - tc.left) - 24.0f) * 0.5f;
-        for (int i = 0; i < 4; ++i) {
-            int col = i % 2, row = i / 2;
-            float cx0 = tc.left + 10.0f + (rtl ? (1 - col) : col) * (halfW + 4.0f);
-            float cy0 = tc.top + 36.0f + row * 34.0f;
-            D2D1_RECT_F cr = {cx0, cy0, cx0 + halfW, cy0 + 28.0f};
-            D2D1_RECT_F box = rtl ? D2D1::RectF(cr.right - 22, cr.top + 5, cr.right - 4, cr.top + 23)
-                                  : D2D1::RectF(cr.left + 4, cr.top + 5, cr.left + 22, cr.top + 23);
-            DrawCheckbox(m_mainRt, box, chks[i].checked, isHov(chks[i].act));
-            DrawTextStr(m_mainRt, chks[i].lbl, m_fmtTiny,
-                        rtl ? D2D1::RectF(cr.left + 2, cr.top, box.left - 6, cr.bottom)
-                            : D2D1::RectF(box.right + 6, cr.top, cr.right - 2, cr.bottom),
-                        Palette::White, rtl, DWRITE_TEXT_ALIGNMENT_LEADING);
-            addHit(cr, chks[i].act);
-        }
-
-        // Data source selector (Session | Today | Watchlist)
-        float dsY = tc.top + 112.0f;
-        DrawTextStr(m_mainRt, S.tbSourceLbl, m_fmtTiny,
-                    rtl ? D2D1::RectF(tc.right - 84, dsY, tc.right - 12, dsY + 26)
-                        : D2D1::RectF(tc.left + 12, dsY, tc.left + 84, dsY + 26),
-                    Palette::TextSecondary, rtl, DWRITE_TEXT_ALIGNMENT_LEADING);
-        const wchar_t* dsLbls[3] = {S.session, S.today, S.widgetWatch};
-        float dsw = ((tc.right - tc.left) - 96.0f - 10.0f) / 3.0f;
-        for (int i = 0; i < 3; ++i) {
-            float dx = (rtl ? (tc.left + 10.0f) : (tc.left + 88.0f)) + i * (dsw + 5.0f);
-            D2D1_RECT_F dr = {dx, dsY, dx + dsw, dsY + 26.0f};
-            bool sel = (static_cast<int>(cfg.tbDataSource) == i);
-            m_mainRt->FillRoundedRectangle(RRect(dr.left, dr.top, dr.right, dr.bottom, 6.0f),
-                                           Brush(m_mainRt, sel ? Color(0x38BDF8, 0.22f) : Palette::BgHeader));
-            DrawTextStr(m_mainRt, dsLbls[i], m_fmtTiny, dr, sel ? Palette::Blue : Palette::TextSecondary, rtl, DWRITE_TEXT_ALIGNMENT_CENTER);
-            addHit(dr, HitAction::SetTbDataSource, i);
-        }
-        curY += tbCardH + 8.0f;
-
-        // --- Section 3: General Settings Rows ---
-        const wchar_t* hkTxt = (cfg.resetHotkey == HotkeyMode::CtrlShiftR) ? L"Ctrl+Shift+R"
-                             : (cfg.resetHotkey == HotkeyMode::CtrlAltR ? L"Ctrl+Alt+R" : L"Off");
-        struct SetRow { const wchar_t* title; HitAction act; bool isToggle; bool state; const wchar_t* btn; };
-        SetRow sRows[10] = {
-            {S.setAutostart, HitAction::ToggleAutoStart, true, cfg.autoStart, nullptr},
-            {S.hideIp,       HitAction::ToggleHideIp,    true, cfg.hideIp, nullptr},
-            {S.setPortable,  HitAction::TogglePortable,  true, cfg.portableMode, nullptr},
-            {S.setWidget,    HitAction::ToggleWidget,    true, cfg.showWidget, nullptr},
-            {S.setTopMost,   HitAction::ToggleTopMost,   true, cfg.widgetTopMost, nullptr},
-            {S.setUnitBits,  HitAction::ToggleBitsUnit,  true, cfg.speedInBits, nullptr},
-            {S.setLang,      HitAction::ToggleLang,      false, false, (cfg.lang == Lang::FA ? L"فارسی" : L"English")},
-            {S.setHotkey,    HitAction::CycleHotkey,     false, false, hkTxt},
-            {S.setAdminTask, HitAction::InstallAdminTask,false, uiState.adminTaskActive, uiState.adminTaskActive ? L"✓" : S.adminBannerBtn},
-            {S.openDataFolder, HitAction::OpenDataDir,   false, false, S.openFolder}
-        };
-        for (int i = 0; i < numRows; ++i) {
-            float y = curY + i * (rowH + rowGap);
-            if (y + rowH < contentTop || y > contentBottom) continue;
-            D2D1_RECT_F rr = {pad, y, rightEdge, y + rowH};
-            bool hov = isHov(sRows[i].act);
-            m_mainRt->FillRoundedRectangle(RRect(rr.left, rr.top, rr.right, rr.bottom, 8.0f),
-                                           Brush(m_mainRt, hov ? Palette::BgCardHover : Palette::BgCard));
-            D2D1_RECT_F cr = rtl
-                ? D2D1::RectF(rr.left + 10, rr.top + 9, rr.left + (sRows[i].isToggle ? 48.0f : 96.0f), rr.bottom - 9)
-                : D2D1::RectF(rr.right - (sRows[i].isToggle ? 48.0f : 96.0f), rr.top + 9, rr.right - 10, rr.bottom - 9);
-            if (sRows[i].isToggle) DrawToggleSwitch(m_mainRt, cr, sRows[i].state, hov);
-            else {
-                m_mainRt->FillRoundedRectangle(RRect(cr.left, cr.top, cr.right, cr.bottom, 6.0f), Brush(m_mainRt, Palette::BgElevated));
-                DrawTextStr(m_mainRt, sRows[i].btn, m_fmtTiny, cr, sRows[i].state ? Palette::Green : Palette::White, rtl, DWRITE_TEXT_ALIGNMENT_CENTER);
-            }
-            D2D1_RECT_F tr = rtl ? D2D1::RectF(cr.right + 10, rr.top, rr.right - 12, rr.bottom)
-                                 : D2D1::RectF(rr.left + 12, rr.top, cr.left - 10, rr.bottom);
-            DrawTextStr(m_mainRt, sRows[i].title, m_fmtSmall, tr, Palette::White, rtl, DWRITE_TEXT_ALIGNMENT_LEADING);
-
-            D2D1_RECT_F clipped = rr;
-            clipped.top = std::max(clipped.top, contentTop);
-            clipped.bottom = std::min(clipped.bottom, contentBottom);
-            if (clipped.bottom > clipped.top) addHit(clipped, sRows[i].act);
+            curY += cardH + catGap;
         }
         m_mainRt->PopAxisAlignedClip();
 
@@ -1506,7 +1648,7 @@ void UiRenderer::RenderMain(HWND hwnd, const TrafficSnapshot& snap, const AppCon
         DrawTextStr(m_mainRt, S.aboutDesc, m_fmtTiny,
                     {card1.left + 14, card1.top + 84, card1.right - 14, card1.bottom - 30},
                     Palette::TextSecondary, rtl, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_NEAR, true);
-        DrawTextStr(m_mainRt, rtl ? kCopyrightFa : kCopyrightEn, m_fmtTiny,
+        DrawTextStr(m_mainRt, (cfg.lang == Lang::FA) ? kCopyrightFa : kCopyrightEn, m_fmtTiny,
                     {card1.left + 14, card1.bottom - 26, card1.right - 14, card1.bottom - 6},
                     Palette::TextMuted, rtl, DWRITE_TEXT_ALIGNMENT_LEADING);
 
@@ -1706,15 +1848,25 @@ void UiRenderer::RenderMain(HWND hwnd, const TrafficSnapshot& snap, const AppCon
     if (m_mainRt->EndDraw() == D2DERR_RECREATE_TARGET) DiscardMainTarget();
 }
 
+float UiRenderer::ComputeWidgetHeightDip(const TrafficSnapshot& snap, const AppConfig& cfg) {
+    if (cfg.widgetMode == WidgetMode::Pings) {
+        size_t cnt = !snap.ping.targets.empty() ? snap.ping.targets.size() : cfg.pingTargets.size();
+        int rows = std::min<int>(6, std::max<int>(1, static_cast<int>(cnt)));
+        return std::max(84.0f, 38.0f + rows * 19.0f);
+    }
+    return 80.0f;
+}
+
 void UiRenderer::RenderWidget(HWND hwnd, const TrafficSnapshot& snap, const AppConfig& cfg, bool hovered) {
     if (!EnsureWidgetTarget(hwnd)) return;
     m_widgetHits.clear();
-    const bool rtl = (cfg.lang == Lang::FA);
+    const bool rtl = IsRtlLang(cfg.lang);
     const Strings& S = GetStrings(cfg.lang);
     D2D1_SIZE_F sz = m_widgetRt->GetSize();
     const float W = sz.width, H = sz.height;
 
-    bool wl = cfg.widgetWatchlistOnly;
+    bool wl = (cfg.widgetMode == WidgetMode::Watchlist);
+    bool isPings = (cfg.widgetMode == WidgetMode::Pings);
     uint64_t effRx = wl ? snap.watchlistRxSpeed : snap.rxSpeed;
     uint64_t effTx = wl ? snap.watchlistTxSpeed : snap.txSpeed;
     uint64_t effTot = wl ? (snap.watchlistTodayRx + snap.watchlistTodayTx) : (snap.todayRx + snap.todayTx);
@@ -1734,40 +1886,78 @@ void UiRenderer::RenderWidget(HWND hwnd, const TrafficSnapshot& snap, const AppC
 
     std::wstring dl = L"↓ " + FormatSpeed(effRx, cfg.speedInBits);
     std::wstring ul = L"↑ " + FormatSpeed(effTx, cfg.speedInBits);
-    DrawTextWithHalo(m_widgetRt, dl, m_fmtWidgetBig, {12, 7, 122, 30}, limState, false, DWRITE_TEXT_ALIGNMENT_LEADING, true);
-    DrawTextWithHalo(m_widgetRt, ul, m_fmtSmall, {122, 8, W - 78, 29}, limState, false, DWRITE_TEXT_ALIGNMENT_LEADING, false);
+    DrawTextWithHalo(m_widgetRt, dl, m_fmtWidgetBig, {12, 7, 120, 30}, limState, false, DWRITE_TEXT_ALIGNMENT_LEADING, true);
+    DrawTextWithHalo(m_widgetRt, ul, m_fmtSmall, {120, 8, W - 82, 29}, limState, false, DWRITE_TEXT_ALIGNMENT_LEADING, false);
 
-    // Mode toggle pill: All / Watchlist
-    D2D1_RECT_F modeBtn = {W - 76, 8, W - 32, 27};
-    m_widgetRt->FillRoundedRectangle(RRect(modeBtn.left, modeBtn.top, modeBtn.right, modeBtn.bottom, 6.0f),
-                                     Brush(m_widgetRt, wl ? Color(0x2EE58C, 0.22f) : Palette::BgCard));
-    DrawTextStr(m_widgetRt, wl ? S.widgetWatch : S.widgetAll, m_fmtTiny, modeBtn,
-                wl ? Palette::Green : Palette::TextSecondary, rtl, DWRITE_TEXT_ALIGNMENT_CENTER);
-    m_widgetHits.push_back({modeBtn, HitAction::ToggleWidgetWatchlist, 0, L""});
+    // Mode toggle pill: All / Watchlist / Ping
+    D2D1_RECT_F modeBtn = {W - 80, 8, W - 32, 27};
+    Color modeBg = isPings ? Color(0x38BDF8, 0.22f) : (wl ? Color(0x2EE58C, 0.22f) : Palette::BgCard);
+    Color modeFg = isPings ? Palette::Blue : (wl ? Palette::Green : Palette::TextSecondary);
+    const wchar_t* modeLbl = isPings ? S.widgetPings : (wl ? S.widgetWatch : S.widgetAll);
+    m_widgetRt->FillRoundedRectangle(RRect(modeBtn.left, modeBtn.top, modeBtn.right, modeBtn.bottom, 6.0f), Brush(m_widgetRt, modeBg));
+    DrawTextStr(m_widgetRt, modeLbl, m_fmtTiny, modeBtn, modeFg, rtl, DWRITE_TEXT_ALIGNMENT_CENTER);
+    m_widgetHits.push_back({modeBtn, HitAction::CycleWidgetMode, 0, L""});
 
     D2D1_RECT_F openBtn = {W - 29, 8, W - 9, 27};
     if (hovered) m_widgetRt->FillRoundedRectangle(RRect(openBtn.left, openBtn.top, openBtn.right, openBtn.bottom, 5.0f), Brush(m_widgetRt, Palette::BgCardHover));
     DrawTextStr(m_widgetRt, L"⤢", m_fmtSmall, openBtn, Palette::TextSecondary, false, DWRITE_TEXT_ALIGNMENT_CENTER);
     m_widgetHits.push_back({openBtn, HitAction::WidgetOpenMain, 0, L""});
 
-    std::wstring bottomInfo = wl
-        ? (std::wstring(L"★ ") + FormatBytes(effTot))
-        : ((!snap.apps.empty() && (snap.apps[0].rxSpeed > 0 || snap.apps[0].txSpeed > 0))
-            ? (snap.apps[0].displayName + L" • " + FormatBytes(effTot))
-            : (std::wstring(S.today) + L": " + FormatBytes(effTot)));
-    DrawTextWithHalo(m_widgetRt, bottomInfo, m_fmtTiny, {12, 38, W - 78, H - 8},
-                     limState, rtl, rtl ? DWRITE_TEXT_ALIGNMENT_TRAILING : DWRITE_TEXT_ALIGNMENT_LEADING, false);
+    if (isPings) {
+        m_widgetRt->DrawLine(D2D1::Point2F(12, 32), D2D1::Point2F(W - 12, 32), Brush(m_widgetRt, Palette::Divider), 1.0f);
+        size_t count = !snap.ping.targets.empty() ? snap.ping.targets.size() : cfg.pingTargets.size();
+        if (count == 0) {
+            DrawTextStr(m_widgetRt, S.pingNoTargets, m_fmtTiny, {12, 38, W - 12, H - 8},
+                        Palette::TextMuted, rtl, DWRITE_TEXT_ALIGNMENT_CENTER);
+        } else {
+            size_t maxShow = std::min<size_t>(6, count);
+            float py = 36.0f;
+            for (size_t i = 0; i < maxShow; ++i) {
+                std::wstring host = (i < snap.ping.targets.size()) ? snap.ping.targets[i].host : cfg.pingTargets[i];
+                PingHealth ph = (cfg.pingEnabled && i < snap.ping.targets.size()) ? snap.ping.targets[i].health : PingHealth::Disabled;
+                int pms = (cfg.pingEnabled && i < snap.ping.targets.size()) ? snap.ping.targets[i].latencyMs : -1;
 
-    DrawSparkline(m_widgetRt, {W - 74, 36, W - 10, H - 8},
-                  wl ? snap.watchlistRxHistory : snap.rxHistory,
-                  wl ? snap.watchlistTxHistory : snap.txHistory, 24);
+                Color pCol = Palette::TextMuted;
+                std::wstring msTxt = S.pingDisabled;
+                if (cfg.pingEnabled) {
+                    if (ph == PingHealth::Online) { pCol = Palette::Green; msTxt = L"● " + std::to_wstring(pms) + L" ms"; }
+                    else if (ph == PingHealth::HighLatency) { pCol = Palette::Amber; msTxt = L"● " + std::to_wstring(pms) + L" ms"; }
+                    else if (ph == PingHealth::Offline) { pCol = Palette::RedBright; msTxt = L"● Timeout"; }
+                    else { msTxt = L"● ..."; }
+                }
+                std::wstring rowHost = std::to_wstring(i + 1) + L". " + host;
+                DrawTextStr(m_widgetRt, rowHost, m_fmtTiny, {12, py, W - 82, py + 17}, Palette::White, false, DWRITE_TEXT_ALIGNMENT_LEADING);
+                DrawTextStr(m_widgetRt, msTxt, m_fmtTiny, {W - 80, py, W - 12, py + 17}, pCol, false, DWRITE_TEXT_ALIGNMENT_TRAILING);
+                py += 19.0f;
+            }
+        }
+    } else {
+        const ProcessUsage* topApp = nullptr;
+        uint64_t bestMetric = 0;
+        for (const auto& a : snap.apps) {
+            uint64_t m = (a.rxSpeed + a.txSpeed) * 1000000ULL + (a.todayRx + a.todayTx);
+            if (!topApp || m > bestMetric) { bestMetric = m; topApp = &a; }
+        }
+        std::wstring bottomInfo = wl
+            ? (std::wstring(L"★ ") + FormatBytes(effTot))
+            : ((topApp && (topApp->rxSpeed > 0 || topApp->txSpeed > 0))
+                ? (topApp->displayName + L" • " + FormatBytes(effTot))
+                : (std::wstring(S.today) + L": " + FormatBytes(effTot)));
+        DrawTextWithHalo(m_widgetRt, bottomInfo, m_fmtTiny, {12, 38, W - 78, H - 8},
+                         limState, rtl, rtl ? DWRITE_TEXT_ALIGNMENT_TRAILING : DWRITE_TEXT_ALIGNMENT_LEADING, false);
+
+        DrawSparkline(m_widgetRt, {W - 74, 36, W - 10, H - 8},
+                      wl ? snap.watchlistRxHistory : snap.rxHistory,
+                      wl ? snap.watchlistTxHistory : snap.txHistory, 24);
+    }
 
     if (m_widgetRt->EndDraw() == D2DERR_RECREATE_TARGET) DiscardWidgetTarget();
 }
 
-float UiRenderer::ComputeTaskbarWidthDip(const TrafficSnapshot& /*snap*/, const AppConfig& cfg) {
-    float w = 18.0f; // padding + status dot
-    if (cfg.tbShowPing) w += 56.0f;
+float UiRenderer::ComputeTaskbarWidthDip(const TrafficSnapshot& snap, const AppConfig& cfg) {
+    float w = 18.0f;
+    bool sliderMulti = (cfg.tbPingSlider && snap.ping.targets.size() > 1);
+    if (cfg.tbShowPing) w += sliderMulti ? 76.0f : 56.0f;
     if (cfg.tbShowDl)   w += 84.0f;
     if (cfg.tbShowUl)   w += 80.0f;
     if (cfg.tbShowData) w += 74.0f;
@@ -1780,6 +1970,16 @@ void UiRenderer::RenderTaskbarWidget(HWND hwnd, const TrafficSnapshot& snap, con
     const float W = sz.width, H = sz.height;
     LimitState limState = ComputeLimitState(cfg, snap);
 
+    bool sliderMulti = (cfg.tbPingSlider && snap.ping.targets.size() > 1);
+    PingHealth activeHealth = snap.ping.health;
+    int activeLatency = snap.ping.latencyMs;
+    size_t sliderIdx = 0;
+    if (sliderMulti) {
+        sliderIdx = snap.pingSliderStep % snap.ping.targets.size();
+        activeHealth = snap.ping.targets[sliderIdx].health;
+        activeLatency = snap.ping.targets[sliderIdx].latencyMs;
+    }
+
     m_taskbarRt->BeginDraw();
     m_taskbarRt->Clear(ToD2D(Color(0x161B22)));
 
@@ -1790,12 +1990,11 @@ void UiRenderer::RenderTaskbarWidget(HWND hwnd, const TrafficSnapshot& snap, con
                                       Brush(m_taskbarRt, hovered ? Color(0x222A36) : Color(0x181E27)));
     m_taskbarRt->DrawRoundedRectangle(RRect(1, 1, W - 1, H - 1, 7.0f), Brush(m_taskbarRt, borderCol), 1.0f);
 
-    // Status health dot (Ping health if enabled, else monitoring state)
     Color dotCol = cfg.monitoring ? Palette::Green : Palette::Amber;
     if (cfg.pingEnabled) {
-        if (snap.ping.health == PingHealth::Online) dotCol = Palette::Green;
-        else if (snap.ping.health == PingHealth::HighLatency) dotCol = Palette::Amber;
-        else if (snap.ping.health == PingHealth::Offline) dotCol = Palette::Red;
+        if (activeHealth == PingHealth::Online) dotCol = Palette::Green;
+        else if (activeHealth == PingHealth::HighLatency) dotCol = Palette::Amber;
+        else if (activeHealth == PingHealth::Offline) dotCol = Palette::Red;
     }
     m_taskbarRt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(10.0f, H * 0.5f), 3.3f, 3.3f), Brush(m_taskbarRt, dotCol));
 
@@ -1811,16 +2010,23 @@ void UiRenderer::RenderTaskbarWidget(HWND hwnd, const TrafficSnapshot& snap, con
 
     if (cfg.tbShowPing) {
         drawSep();
-        std::wstring pVal = (snap.ping.latencyMs >= 0) ? (std::to_wstring(snap.ping.latencyMs) + L" ms") : L"-- ms";
-        Color pTint = (snap.ping.health == PingHealth::Online) ? Palette::Green
-                      : (snap.ping.health == PingHealth::HighLatency ? Palette::Amber
-                         : (snap.ping.health == PingHealth::Offline ? Palette::RedBright : Palette::TextSecondary));
-        if (limState != LimitState::None) {
-            DrawTextWithHalo(m_taskbarRt, pVal, m_fmtSmall, {x, 2, x + 50, H - 2}, limState, false, DWRITE_TEXT_ALIGNMENT_CENTER, false);
+        float slotW = sliderMulti ? 70.0f : 50.0f;
+        std::wstring pVal;
+        if (sliderMulti) {
+            std::wstring num = std::to_wstring(sliderIdx + 1) + L": ";
+            pVal = num + ((cfg.pingEnabled && activeLatency >= 0) ? (std::to_wstring(activeLatency) + L"ms") : L"--");
         } else {
-            DrawTextStr(m_taskbarRt, pVal, m_fmtSmall, {x, 2, x + 50, H - 2}, pTint, false, DWRITE_TEXT_ALIGNMENT_CENTER);
+            pVal = (cfg.pingEnabled && activeLatency >= 0) ? (std::to_wstring(activeLatency) + L" ms") : L"-- ms";
         }
-        x += 56.0f;
+        Color pTint = (activeHealth == PingHealth::Online) ? Palette::Green
+                      : (activeHealth == PingHealth::HighLatency ? Palette::Amber
+                         : (activeHealth == PingHealth::Offline ? Palette::RedBright : Palette::TextSecondary));
+        if (limState != LimitState::None) {
+            DrawTextWithHalo(m_taskbarRt, pVal, m_fmtSmall, {x, 2, x + slotW, H - 2}, limState, false, DWRITE_TEXT_ALIGNMENT_CENTER, false);
+        } else {
+            DrawTextStr(m_taskbarRt, pVal, m_fmtSmall, {x, 2, x + slotW, H - 2}, pTint, false, DWRITE_TEXT_ALIGNMENT_CENTER);
+        }
+        x += (slotW + 6.0f);
     }
 
     if (cfg.tbShowDl) {

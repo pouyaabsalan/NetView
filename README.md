@@ -1,9 +1,9 @@
 # NetView
 
-**English** | [**فارسی (Persian)**](README.fa.md) | [**Changelog / تاریخچه تغییرات**](CHANGELOG.md)
+**English** | [**فارسی**](README.fa.md) | [**العربية**](README.ar.md) | [**Русский**](README.ru.md) | [**中文**](README.zh.md) | [**हिन्दी**](README.hi.md) | [**Changelog**](CHANGELOG.md)
 
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-0078D6?style=flat-square)](https://github.com/pouyaabsalan/NetView/releases)
-[![Size](https://img.shields.io/badge/Portable%20Size-~1.51%20MB-38BDF8?style=flat-square)](https://github.com/pouyaabsalan/NetView/releases)
+[![Size](https://img.shields.io/badge/Portable%20Size-~1.58%20MB-38BDF8?style=flat-square)](https://github.com/pouyaabsalan/NetView/releases)
 [![Telegram](https://img.shields.io/badge/Telegram-@pouyaabsalandev-26A5E4?style=flat-square)](https://t.me/pouyaabsalandev)
 
 **NetView** is a lightweight, standalone Windows network monitor and bandwidth manager built to track real-time internet speeds, identify which applications or Windows services are consuming data, enforce speed limits or firewall blocks, monitor connection latency, and prevent unexpected quota overages.
@@ -24,12 +24,12 @@
 ## Key Features
 
 - **Real-Time Traffic & Cumulative Tracking**: Live download/upload speeds, 60-second traffic graph, and persistent **Session**, **Today**, **This Month**, and **Since Install** counters with one-click reset confirmations.
-- **Per-App & Service Attribution**: Identifies active applications and Windows background services (such as Windows Update, Delivery Optimization, and BITS) with live speeds and total usage.
-- **Watchlist (Selected Apps Monitor)**: Pin (`★`) specific apps or services to track their combined speed, dedicated graph, and totals independently, and switch the floating desktop mini-widget between **All** and **Watchlist**.
+- **Per-App Attribution & Stable Sorting**: Identifies active applications and Windows background services (such as Windows Update, Delivery Optimization, and BITS) with live speeds and total usage, with user-selectable stable sorting (**High → Low** or **Low → High**) so rows never jump unexpectedly.
+- **Watchlist & Multi-Mode Floating Widget**: Pin (`★`) specific apps or services to track their combined speed, dedicated graph, and totals independently, and switch the floating desktop mini-widget between **All**, **Watchlist**, and a numbered live **Ping List**.
 - **Per-App Speed Limits & Instant Blocking**: Apply individual download/upload speed caps (`⚡`) or instantly block/unblock (`🔒`) network access for any app or service, plus a 1-click **Metered / Hotspot Mode** that blocks heavy Windows background services while leaving your Watchlist untouched.
 - **Data Usage Quotas & Cutoff Protection**: Configure Daily, Weekly, Monthly, or Custom usage quotas with selectable actions (**Notify Only**, **Throttle**, **Block Non-Watchlist**, or **Block System**), automatic reset schedules, and visual status indicators.
-- **Connection & Multi-IP Ping Monitor + Customizable Taskbar Readout**: Optional ICMP ping monitor supporting multiple custom IPs and domains with per-target live latency and primary target selection (`★`), alongside a customizable taskbar readout next to the system clock (`Ping ms`, `Download`, `Upload`, `Data Used`).
-- **Privacy & Export**: 1-click Eye icon next to the local IP to mask it (`•••.•••.•••.•••`), bilingual English (LTR) & Persian (RTL) interface, CSV/JSON history export, and built-in GitHub Releases auto-updater with automatic data migration across versions.
+- **Connection & Multi-IP Ping Monitor + Taskbar Ping Slider**: Optional ICMP ping monitor supporting unlimited custom IPs and domains, alongside a customizable taskbar readout next to the clock (`Ping ms`, numbered **Ping Slider** `1: 42ms`, `Download`, `Upload`, `Data Used`).
+- **Privacy, IP Source & Multilingual UI**: 1-click Eye icon next to the IP with selectable **Local IP** or **Public IP** display, categorized collapsible **Settings** supporting **6 languages** (**English, Persian, Arabic, Russian, Chinese, Hindi**), CSV/JSON export, and built-in GitHub Releases auto-updater with automatic data migration across versions.
 
 ---
 
@@ -37,7 +37,8 @@
 
 | Version | Release | Portable `.exe` | Easy Installer `.exe` |
 |---|---|---|---|
-| **V 0.0.5 (Latest)** | [v0.0.5](https://github.com/pouyaabsalan/NetView/releases/tag/v0.0.5) | `NetView.exe` (~1.51 MB) | `NetView-Setup.exe` (~1.96 MB) |
+| **V 0.0.6 (Latest)** | [v0.0.6](https://github.com/pouyaabsalan/NetView/releases/tag/v0.0.6) | `NetView.exe` (~1.58 MB) | `NetView-Setup.exe` (~2.00 MB) |
+| **V 0.0.5** | [v0.0.5](https://github.com/pouyaabsalan/NetView/releases/tag/v0.0.5) | `NetView.exe` (~1.51 MB) | `NetView-Setup.exe` (~1.96 MB) |
 | **V 0.0.4** | [v0.0.4](https://github.com/pouyaabsalan/NetView/releases/tag/v0.0.4) | `NetView.exe` (~1.45 MB) | `NetView-Setup.exe` (~1.91 MB) |
 | **V 0.0.3** | [v0.0.3](https://github.com/pouyaabsalan/NetView/releases/tag/v0.0.3) | `NetView.exe` (~1.39 MB) | `NetView-Setup.exe` (~1.88 MB) |
 | **V 0.0.2** | [v0.0.2](https://github.com/pouyaabsalan/NetView/releases/tag/v0.0.2) | `NetView-v0.0.2.exe` (~1.29 MB) | `NetView-Setup-v0.0.2.exe` (~1.81 MB) |
@@ -46,6 +47,14 @@
 ---
 
 ## Version History / تاریخچه تغییرات نسخه‌ها
+
+### V 0.0.6
+- **Taskbar Ping Slider Mode**: Added an optional slider mode to the taskbar readout that cycles through all configured ping targets and separates each target cleanly by index (`1: 42ms`, `2: 165ms`).
+- **Local vs. Public IP Header Selector**: Added a Settings option to choose whether the main status header displays your **Local Network IP (`LAN`)** or **Public IP (`WAN`)**, with the same 1-click Eye masking toggle.
+- **Floating Widget Ping List**: Added a **Ping** mode to the floating desktop widget alongside **All** and **Watchlist** to display all numbered ping targets with live latencies.
+- **6 Languages & Settings-Only Language Control**: Removed the language button from the top window bar (now configured in Settings) and added full **Arabic**, **Russian**, **Chinese**, and **Hindi** translations alongside Persian and English.
+- **Stable Cumulative App Sorting**: Replaced fluctuating speed-based reordering with stable usage sorting (**High → Low** or **Low → High**), toggleable from the Dashboard or Settings.
+- **Categorized Collapsible Settings**: Organized Settings into 5 clean expandable categories (`General & Language`, `Privacy, IP & Sorting`, `Connection & Multi-IP Ping`, `Taskbar & Floating Widget`, `Data & Maintenance`).
 
 ### V 0.0.5
 - **Optional Multi-IP Ping Monitor**: Added enable/disable toggle for ping monitoring and support for adding any number of custom IPs or domains, viewing live latency per target, picking a primary target (`★`), and removing targets.
@@ -84,6 +93,13 @@
 **NetView** یک نرم‌افزار سبک و سریع برای پایش و مدیریت مصرف اینترنت در ویندوز است که با هدف مشاهده سرعت لحظه‌ای، شناسایی دقیق برنامه‌ها و سرویس‌های مصرف‌کننده ترافیک (مانند آپدیت ویندوز و دانلود منیجرها)، مدیریت برنامه‌های منتخب، کنترل سرعت یا مسدودسازی دسترسی شبکه، پایش پینگ و جلوگیری از اتمام ناگهانی حجم اینترنت طراحی شده است.
 
 ### تغییرات نسخه‌ها (تیتر‌وار)
+- **نسخه V 0.0.6**:
+  - **حالت اسلایدر پینگ کنار ساعت**: چرخش تمام پینگ‌های تعریف‌شده در نوار وظیفه و تفکیک عددی آن‌ها (`1: 42ms`، `2: 165ms`).
+  - **انتخاب نوع IP هدر (داخلی یا پابلیک)**: امکان نمایش IP شبکه داخلی یا IP عمومی اینترنت در بالای صفحه اصلی از طریق تنظیمات.
+  - **نمایش لیست پینگ‌ها در ویجت شناور**: افزوده شدن حالت **پینگ** به ویجت شناور دسکتاپ کنار حالت‌های **همه** و **منتخب**.
+  - **حذف دکمه زبان از هدر و افزودن ۴ زبان جدید**: انتقال تغییر زبان به بخش تنظیمات و پشتیبانی کامل از **عربی، روسی، چینی و هندی** در کنار فارسی و انگلیسی.
+  - **پایداری و مرتب‌سازی دلخواه لیست برنامه‌ها**: توقف جابه‌جایی مداوم ردیف‌ها و مرتب‌سازی از **پرمصرف به کم‌مصرف** یا برعکس به انتخاب کاربر.
+  - **دسته‌بندی تنظیمات**: سازمان‌دهی تنظیمات در ۵ بخش بازشونده مجزا با زیرمجموعه‌های اختصاصی.
 - **نسخه V 0.0.5**:
   - **پایش پینگ اختیاری و چندآدرسی**: امکان روشن/خاموش کردن پینگ و افزودن تعداد دلخواه IP یا دامنه، مشاهده پینگ لحظه‌ای هر آدرس و انتخاب آدرس اصلی (`★`).
   - **رفع مشکل قفل و مسدودسازی برنامه‌ها**: تضمین فعال بودن فایروال، ذخیره دائمی مسیر فایل اجرایی، قطع فوری اتصال‌های TCP فعال و امکان انتخاب مستقیم هر فایل `.exe` برای بلاک.

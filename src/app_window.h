@@ -78,6 +78,8 @@ private:
     bool m_updateNotified = false;
     bool m_quotaNonWlBlocked = false;
     bool m_quotaThrottled = false;
+    uint32_t m_pingSliderTick = 0;
+    int m_lastWidgetDipH = 80;
 };
 
 } // namespace nv

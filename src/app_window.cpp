@@ -50,11 +50,12 @@ bool AppWindow::Initialize(HINSTANCE hInst, bool /*isStartupLaunch*/, bool start
     if (FirewallManager::IsCutoffFlagPresent(dataDir)) m_cfg.cutoffActive = true;
 
     m_monitor.SetMonitoring(m_cfg.monitoring);
+    m_monitor.SetPublicIpEnabled(m_cfg.showPublicIp);
     m_monitor.ConfigurePing(m_cfg.pingEnabled, m_cfg.pingTargets, m_cfg.primaryPingIdx, m_cfg.pingIntervalSec);
     if (m_cfg.hotspotMode) FirewallManager::SetHotspotModeBlocked(true);
 
     SyncInputsFromConfig();
-    m_snap = m_monitor.GetSnapshot(m_cfg.lang);
+    m_snap = m_monitor.GetSnapshot(m_cfg.lang, m_cfg.appSortAsc);
     m_uiState.adminTaskActive = StartupManager::IsAdminTaskInstalled();
 
     if (firstRun) {
@@ -152,7 +153,7 @@ void AppWindow::BrowseAndBlockAppExe() {
     ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
     if (GetOpenFileNameW(&ofn)) {
         m_monitor.AddCustomExeRule(fileBuf, true);
-        m_snap = m_monitor.GetSnapshot(m_cfg.lang);
+        m_snap = m_monitor.GetSnapshot(m_cfg.lang, m_cfg.appSortAsc);
     }
 }
 
@@ -209,7 +210,7 @@ void AppWindow::CreateMainHwnd() {
     int x = wa.left + ((wa.right - wa.left) - w) / 2;
     int y = wa.top + ((wa.bottom - wa.top) - h) / 2;
 
-    m_mainHwnd = CreateWindowExW(WS_EX_APPWINDOW, kMainClass, L"NetView V 0.0.5",
+    m_mainHwnd = CreateWindowExW(WS_EX_APPWINDOW, kMainClass, L"NetView V 0.0.6",
                                  WS_POPUP | WS_MINIMIZEBOX | WS_SYSMENU,
                                  x, y, w, h, nullptr, nullptr, m_hInst, this);
     ApplyWindowRounding(m_mainHwnd, MulDiv(14, static_cast<int>(dpiSz.width), 96));
@@ -318,8 +319,22 @@ void AppWindow::HideMainWindow() { if (m_mainHwnd) ShowWindow(m_mainHwnd, SW_HID
 
 void AppWindow::UpdateWidgetVisibility() {
     if (m_widgetHwnd) {
-        SetWindowPos(m_widgetHwnd, m_cfg.widgetTopMost ? HWND_TOPMOST : HWND_NOTOPMOST,
-                     0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        int wantDipH = static_cast<int>(std::round(m_ui.ComputeWidgetHeightDip(m_snap, m_cfg)));
+        if (wantDipH != m_lastWidgetDipH) {
+            m_lastWidgetDipH = wantDipH;
+            auto dpiSz = m_ui.GetTargetDpi(m_widgetHwnd);
+            int wPx = MulDiv(284, static_cast<int>(dpiSz.width), 96);
+            int hPx = MulDiv(wantDipH, static_cast<int>(dpiSz.height), 96);
+            RECT wr{}, wa{}; GetWindowRect(m_widgetHwnd, &wr); SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
+            int x = wr.left, y = wr.top;
+            if (y + hPx > wa.bottom - 8) y = std::max<int>(wa.top + 8, wa.bottom - hPx - 8);
+            SetWindowPos(m_widgetHwnd, m_cfg.widgetTopMost ? HWND_TOPMOST : HWND_NOTOPMOST,
+                         x, y, wPx, hPx, SWP_NOACTIVATE);
+            ApplyWindowRounding(m_widgetHwnd, MulDiv(14, static_cast<int>(dpiSz.width), 96));
+        } else {
+            SetWindowPos(m_widgetHwnd, m_cfg.widgetTopMost ? HWND_TOPMOST : HWND_NOTOPMOST,
+                         0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
         ShowWindow(m_widgetHwnd, m_cfg.showWidget ? SW_SHOWNOACTIVATE : SW_HIDE);
         if (m_cfg.showWidget) InvalidateRect(m_widgetHwnd, nullptr, FALSE);
     }
@@ -344,7 +359,7 @@ void AppWindow::AddTrayIcon() {
     nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     nid.uCallbackMessage = WM_TRAYICON;
     nid.hIcon = m_icon ? m_icon : LoadIconW(nullptr, IDI_APPLICATION);
-    wcscpy_s(nid.szTip, L"NetView V 0.0.5");
+    wcscpy_s(nid.szTip, L"NetView V 0.0.6");
     m_trayAdded = (Shell_NotifyIconW(NIM_ADD, &nid) == TRUE);
     UpdateTrayTooltip();
 }
@@ -469,9 +484,15 @@ void AppWindow::CheckDataQuota() {
 void AppWindow::RefreshSnapshot() {
     if (!m_trayAdded) AddTrayIcon();
     CheckScheduledQuotaReset();
-    m_snap = m_monitor.GetSnapshot(m_cfg.lang);
+    m_snap = m_monitor.GetSnapshot(m_cfg.lang, m_cfg.appSortAsc);
+    ++m_pingSliderTick;
+    m_snap.pingSliderStep = m_pingSliderTick / 2;
     CheckDataQuota();
     UpdateTrayTooltip();
+    if (m_cfg.showWidget && m_widgetHwnd) {
+        int wantDipH = static_cast<int>(std::round(m_ui.ComputeWidgetHeightDip(m_snap, m_cfg)));
+        if (wantDipH != m_lastWidgetDipH) UpdateWidgetVisibility();
+    }
     if (m_cfg.showTaskbarWidget && m_taskbarHwnd) {
         PositionTaskbarWidget();
         if (IsWindowVisible(m_taskbarHwnd)) InvalidateRect(m_taskbarHwnd, nullptr, FALSE);
@@ -550,14 +571,22 @@ void AppWindow::ExecuteAction(HitAction action, int payload, const std::wstring&
                 SetTimer(m_mainHwnd, kTimerDrawer, 16, nullptr);
             }
             break;
-        case HitAction::ToggleLang:
-            m_cfg.lang = (m_cfg.lang == Lang::FA) ? Lang::EN : Lang::FA;
+        case HitAction::SetLang:
+            m_cfg.lang = static_cast<Lang>(std::clamp(payload, 0, kLangCount - 1));
             m_monitor.SaveConfig(m_cfg);
-            m_snap = m_monitor.GetSnapshot(m_cfg.lang);
+            m_snap = m_monitor.GetSnapshot(m_cfg.lang, m_cfg.appSortAsc);
+            m_snap.pingSliderStep = m_pingSliderTick / 2;
             break;
         case HitAction::ToggleHideIp:
             m_cfg.hideIp = !m_cfg.hideIp;
             m_monitor.SaveConfig(m_cfg);
+            break;
+        case HitAction::ToggleShowPublicIp:
+            m_cfg.showPublicIp = !m_cfg.showPublicIp;
+            m_monitor.SetPublicIpEnabled(m_cfg.showPublicIp);
+            m_monitor.SaveConfig(m_cfg);
+            m_snap = m_monitor.GetSnapshot(m_cfg.lang, m_cfg.appSortAsc);
+            m_snap.pingSliderStep = m_pingSliderTick / 2;
             break;
         case HitAction::ToggleHotspotMode:
             if (!m_snap.isAdmin) {
@@ -573,9 +602,15 @@ void AppWindow::ExecuteAction(HitAction action, int payload, const std::wstring&
             m_monitor.SaveConfig(m_cfg);
             UpdateWidgetVisibility();
             break;
-        case HitAction::ToggleWidgetWatchlist:
-            m_cfg.widgetWatchlistOnly = !m_cfg.widgetWatchlistOnly;
+        case HitAction::CycleWidgetMode:
+            m_cfg.widgetMode = static_cast<WidgetMode>((static_cast<int>(m_cfg.widgetMode) + 1) % 3);
             m_monitor.SaveConfig(m_cfg);
+            UpdateWidgetVisibility();
+            break;
+        case HitAction::SetWidgetMode:
+            m_cfg.widgetMode = static_cast<WidgetMode>(std::clamp(payload, 0, 2));
+            m_monitor.SaveConfig(m_cfg);
+            UpdateWidgetVisibility();
             break;
         case HitAction::ToggleTaskbarWidget:
             m_cfg.showTaskbarWidget = !m_cfg.showTaskbarWidget;
@@ -595,17 +630,23 @@ void AppWindow::ExecuteAction(HitAction action, int payload, const std::wstring&
             m_cfg.monitoring = !m_cfg.monitoring;
             m_monitor.SetMonitoring(m_cfg.monitoring);
             m_monitor.SaveConfig(m_cfg);
-            m_snap = m_monitor.GetSnapshot(m_cfg.lang);
+            m_snap = m_monitor.GetSnapshot(m_cfg.lang, m_cfg.appSortAsc);
             break;
         case HitAction::SelectFilter:
             m_uiState.filter = static_cast<AppFilter>(payload);
             m_uiState.scrollOffset = 0.0f;
             break;
+        case HitAction::ToggleAppSortOrder:
+            m_cfg.appSortAsc = !m_cfg.appSortAsc;
+            m_monitor.SaveConfig(m_cfg);
+            m_snap = m_monitor.GetSnapshot(m_cfg.lang, m_cfg.appSortAsc);
+            m_snap.pingSliderStep = m_pingSliderTick / 2;
+            break;
         case HitAction::TogglePinApp: {
             bool curPin = false;
             for (const auto& a : m_snap.apps) if (a.exeKey == extraKey) { curPin = a.rule.pinned; break; }
             m_monitor.SetAppPinned(extraKey, !curPin);
-            m_snap = m_monitor.GetSnapshot(m_cfg.lang);
+            m_snap = m_monitor.GetSnapshot(m_cfg.lang, m_cfg.appSortAsc);
             break;
         }
         case HitAction::ToggleBlockApp: {
@@ -613,7 +654,7 @@ void AppWindow::ExecuteAction(HitAction action, int payload, const std::wstring&
             bool curBlk = false;
             for (const auto& a : m_snap.apps) if (a.exeKey == extraKey) { curBlk = a.rule.blocked; break; }
             m_monitor.SetAppBlocked(extraKey, !curBlk);
-            m_snap = m_monitor.GetSnapshot(m_cfg.lang);
+            m_snap = m_monitor.GetSnapshot(m_cfg.lang, m_cfg.appSortAsc);
             break;
         }
         case HitAction::OpenSpeedCapModal: {
@@ -639,13 +680,13 @@ void AppWindow::ExecuteAction(HitAction action, int payload, const std::wstring&
             uint64_t ulK = _wtoi64(m_uiState.speedCapUlText.c_str());
             m_monitor.SetAppSpeedLimit(m_uiState.speedCapExeKey, dlK, ulK);
             m_uiState.speedCapModalOpen = false;
-            m_snap = m_monitor.GetSnapshot(m_cfg.lang);
+            m_snap = m_monitor.GetSnapshot(m_cfg.lang, m_cfg.appSortAsc);
             break;
         }
         case HitAction::ClearSpeedCap:
             m_monitor.SetAppSpeedLimit(m_uiState.speedCapExeKey, 0, 0);
             m_uiState.speedCapModalOpen = false;
-            m_snap = m_monitor.GetSnapshot(m_cfg.lang);
+            m_snap = m_monitor.GetSnapshot(m_cfg.lang, m_cfg.appSortAsc);
             break;
         case HitAction::CancelSpeedCap:
             m_uiState.speedCapModalOpen = false;
@@ -663,7 +704,7 @@ void AppWindow::ExecuteAction(HitAction action, int payload, const std::wstring&
             else if (tgt == ConfirmTarget::AllStats) m_monitor.ResetAllCounters();
             m_limitNotified = false;
             RestoreInternetAndClearEnforcement();
-            m_snap = m_monitor.GetSnapshot(m_cfg.lang);
+            m_snap = m_monitor.GetSnapshot(m_cfg.lang, m_cfg.appSortAsc);
             break;
         }
         case HitAction::ConfirmResetCancel:
@@ -714,7 +755,7 @@ void AppWindow::ExecuteAction(HitAction action, int payload, const std::wstring&
         }
         case HitAction::ClearAllAppRules:
             m_monitor.ClearAllAppRules();
-            m_snap = m_monitor.GetSnapshot(m_cfg.lang);
+            m_snap = m_monitor.GetSnapshot(m_cfg.lang, m_cfg.appSortAsc);
             break;
         case HitAction::BrowseAndBlockApp:
             BrowseAndBlockAppExe();
@@ -804,6 +845,11 @@ void AppWindow::ExecuteAction(HitAction action, int payload, const std::wstring&
             m_monitor.SaveConfig(m_cfg);
             UpdateWidgetVisibility();
             break;
+        case HitAction::ToggleTbPingSlider:
+            m_cfg.tbPingSlider = !m_cfg.tbPingSlider;
+            m_monitor.SaveConfig(m_cfg);
+            UpdateWidgetVisibility();
+            break;
         case HitAction::ToggleTbShowDl:
             m_cfg.tbShowDl = !m_cfg.tbShowDl;
             m_monitor.SaveConfig(m_cfg);
@@ -823,6 +869,11 @@ void AppWindow::ExecuteAction(HitAction action, int payload, const std::wstring&
             m_cfg.tbDataSource = static_cast<TaskbarDataSource>(payload);
             m_monitor.SaveConfig(m_cfg);
             UpdateWidgetVisibility();
+            break;
+        case HitAction::ToggleSettingsCat:
+            if (payload >= 0 && payload < 5) {
+                m_uiState.setCatOpen[payload] = !m_uiState.setCatOpen[payload];
+            }
             break;
         case HitAction::CheckUpdates:
             m_updater.CheckForUpdatesAsync();
@@ -897,7 +948,7 @@ LRESULT AppWindow::HandleMainMsg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_HOTKEY:
             if (wp == kHotkeyId) {
                 m_monitor.ResetSessionCounter();
-                m_snap = m_monitor.GetSnapshot(m_cfg.lang);
+                m_snap = m_monitor.GetSnapshot(m_cfg.lang, m_cfg.appSortAsc);
                 InvalidateRect(hwnd, nullptr, FALSE);
                 if (IsWindowVisible(m_widgetHwnd)) InvalidateRect(m_widgetHwnd, nullptr, FALSE);
                 if (IsWindowVisible(m_taskbarHwnd)) InvalidateRect(m_taskbarHwnd, nullptr, FALSE);
