@@ -1,5 +1,18 @@
 # Changelog / تاریخچه تغییرات
 
+## V 0.0.5
+### English
+- **Optional Multi-IP Ping Monitor**: Made Ping monitoring optional and added support for unlimited custom IP addresses/domains with per-target live latency, primary target selection (`★`), and quick removal.
+- **Improved App Locking & `.exe` Browser**: Fixed app blocking reliability by ensuring Windows Firewall profiles are active, resolving and persisting executable paths, terminating active TCP sockets (`SetTcpEntry`), and adding `+ Add App (.exe)`.
+- **Reliable Reboot Auto-Start**: Fixed startup failures on other systems after reboot/shutdown via battery-safe Task Scheduler XML (`DisallowStartIfOnBatteries=false`), explicit SID/working directory, path auto-repair, and fallback launch handling.
+
+### فارسی
+- **پایش پینگ اختیاری و چندآدرسی**: اختیاری شدن پینگ و امکان افزودن تعداد دلخواه IP یا دامنه همراه با نمایش پینگ لحظه‌ای هر آدرس، انتخاب هدف اصلی (`★`) و حذف سریع.
+- **بهبود قفل برنامه‌ها و انتخاب مستقیم `.exe`**: رفع مشکل قفل نشدن کامل برنامه‌ها با فعال‌سازی پروفایل‌های فایروال، ذخیره مسیر کامل اجرایی، قطع فوری اتصال‌های TCP فعال و افزودن دکمه `+ Add App (.exe)`.
+- **اجرای مطمئن پس از خاموش و روشن شدن سیستم**: رفع مشکل اجرا نشدن روی سیستم‌های دیگر با تسک زمان‌بندی مقاوم در حالت باتری، مسیر و SID دقیق کاربر و مکانیزم پشتیبان بوت.
+
+---
+
 ## V 0.0.4
 ### English
 - **Built-in GitHub Releases Updater**: Automatically checks GitHub for new releases, notifies the user inside the app when an update is published, and downloads & installs the update upon user approval.

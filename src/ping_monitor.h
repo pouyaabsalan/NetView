@@ -4,6 +4,7 @@
 #include <thread>
 #include <atomic>
 #include <condition_variable>
+#include <unordered_map>
 
 namespace nv {
 
@@ -14,7 +15,7 @@ public:
 
     void Start();
     void Stop();
-    void Configure(bool enabled, const std::wstring& target, int intervalSec);
+    void Configure(bool enabled, const std::vector<std::wstring>& targets, int primaryIdx, int intervalSec);
     PingStatus GetStatus();
 
 private:
@@ -26,14 +27,13 @@ private:
     std::condition_variable m_cv;
 
     bool m_enabled = true;
-    std::wstring m_target = L"8.8.8.8";
+    std::vector<std::wstring> m_targets = {L"8.8.8.8", L"1.1.1.1"};
+    int m_primaryIdx = 0;
     int m_intervalSec = 2;
     bool m_dirty = true;
 
     PingStatus m_status;
-    uint32_t m_cachedIp = 0;
-    ULONGLONG m_lastResolveTick = 0;
-    std::wstring m_resolvedTarget;
+    std::unordered_map<std::wstring, std::pair<uint32_t, ULONGLONG>> m_dnsCache;
 };
 
 } // namespace nv

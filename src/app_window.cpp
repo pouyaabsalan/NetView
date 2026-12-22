@@ -50,7 +50,7 @@ bool AppWindow::Initialize(HINSTANCE hInst, bool /*isStartupLaunch*/, bool start
     if (FirewallManager::IsCutoffFlagPresent(dataDir)) m_cfg.cutoffActive = true;
 
     m_monitor.SetMonitoring(m_cfg.monitoring);
-    m_monitor.ConfigurePing(m_cfg.pingEnabled, m_cfg.pingTarget, m_cfg.pingIntervalSec);
+    m_monitor.ConfigurePing(m_cfg.pingEnabled, m_cfg.pingTargets, m_cfg.primaryPingIdx, m_cfg.pingIntervalSec);
     if (m_cfg.hotspotMode) FirewallManager::SetHotspotModeBlocked(true);
 
     SyncInputsFromConfig();
@@ -62,8 +62,8 @@ bool AppWindow::Initialize(HINSTANCE hInst, bool /*isStartupLaunch*/, bool start
         StartupManager::SetAutoStart(true, m_snap.isAdmin);
         m_uiState.adminTaskActive = StartupManager::IsAdminTaskInstalled();
         m_monitor.SaveConfig(m_cfg);
-    } else if (m_cfg.autoStart && !StartupManager::IsAutoStartEnabled()) {
-        StartupManager::SetAutoStart(true, m_snap.isAdmin);
+    } else if (m_cfg.autoStart) {
+        StartupManager::EnsureAutoStartPathCurrent(m_snap.isAdmin);
         m_uiState.adminTaskActive = StartupManager::IsAdminTaskInstalled();
     }
 
@@ -100,7 +100,7 @@ void AppWindow::SyncInputsFromConfig() {
     if (std::abs(val - std::round(val)) < 0.01) swprintf_s(buf, L"%.0f", std::round(val));
     else swprintf_s(buf, L"%.2f", val);
     m_uiState.quotaInputText = buf;
-    m_uiState.pingInputText = m_cfg.pingTarget;
+    m_uiState.pingInputText.clear();
 }
 
 void AppWindow::ApplyQuotaFromInput() {
@@ -117,15 +117,43 @@ void AppWindow::ApplyQuotaFromInput() {
     m_monitor.SaveConfig(m_cfg);
 }
 
-void AppWindow::ApplyPingTargetFromInput() {
+void AppWindow::AddPingTargetFromInput() {
     std::wstring clean = m_uiState.pingInputText;
     while (!clean.empty() && iswspace(clean.back())) clean.pop_back();
-    if (clean.empty()) clean = L"8.8.8.8";
-    m_cfg.pingTarget = clean;
-    m_uiState.pingInputText = clean;
+    while (!clean.empty() && iswspace(clean.front())) clean.erase(clean.begin());
+    if (!clean.empty()) {
+        bool dup = false;
+        for (const auto& t : m_cfg.pingTargets) {
+            if (ToLower(t) == ToLower(clean)) { dup = true; break; }
+        }
+        if (!dup) {
+            m_cfg.pingTargets.push_back(clean);
+            m_cfg.pingTarget = clean;
+        }
+    }
+    m_uiState.pingInputText.clear();
     m_uiState.focusedField = TextFieldId::None;
-    m_monitor.ConfigurePing(m_cfg.pingEnabled, m_cfg.pingTarget, m_cfg.pingIntervalSec);
+    m_monitor.ConfigurePing(m_cfg.pingEnabled, m_cfg.pingTargets, m_cfg.primaryPingIdx, m_cfg.pingIntervalSec);
     m_monitor.SaveConfig(m_cfg);
+}
+
+void AppWindow::BrowseAndBlockAppExe() {
+    if (!m_snap.isAdmin) {
+        ExecuteAction(HitAction::EnableAdmin, 0, L"");
+        return;
+    }
+    wchar_t fileBuf[MAX_PATH]{};
+    OPENFILENAMEW ofn{};
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = m_mainHwnd;
+    ofn.lpstrFilter = L"Executables (*.exe)\0*.exe\0All Files (*.*)\0*.*\0";
+    ofn.lpstrFile = fileBuf;
+    ofn.nMaxFile = MAX_PATH;
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
+    if (GetOpenFileNameW(&ofn)) {
+        m_monitor.AddCustomExeRule(fileBuf, true);
+        m_snap = m_monitor.GetSnapshot(m_cfg.lang);
+    }
 }
 
 void AppWindow::RestoreInternetAndClearEnforcement() {
@@ -181,7 +209,7 @@ void AppWindow::CreateMainHwnd() {
     int x = wa.left + ((wa.right - wa.left) - w) / 2;
     int y = wa.top + ((wa.bottom - wa.top) - h) / 2;
 
-    m_mainHwnd = CreateWindowExW(WS_EX_APPWINDOW, kMainClass, L"NetView V 0.0.4",
+    m_mainHwnd = CreateWindowExW(WS_EX_APPWINDOW, kMainClass, L"NetView V 0.0.5",
                                  WS_POPUP | WS_MINIMIZEBOX | WS_SYSMENU,
                                  x, y, w, h, nullptr, nullptr, m_hInst, this);
     ApplyWindowRounding(m_mainHwnd, MulDiv(14, static_cast<int>(dpiSz.width), 96));
@@ -316,7 +344,7 @@ void AppWindow::AddTrayIcon() {
     nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     nid.uCallbackMessage = WM_TRAYICON;
     nid.hIcon = m_icon ? m_icon : LoadIconW(nullptr, IDI_APPLICATION);
-    wcscpy_s(nid.szTip, L"NetView V 0.0.4");
+    wcscpy_s(nid.szTip, L"NetView V 0.0.5");
     m_trayAdded = (Shell_NotifyIconW(NIM_ADD, &nid) == TRUE);
     UpdateTrayTooltip();
 }
@@ -439,6 +467,7 @@ void AppWindow::CheckDataQuota() {
 }
 
 void AppWindow::RefreshSnapshot() {
+    if (!m_trayAdded) AddTrayIcon();
     CheckScheduledQuotaReset();
     m_snap = m_monitor.GetSnapshot(m_cfg.lang);
     CheckDataQuota();
@@ -687,6 +716,9 @@ void AppWindow::ExecuteAction(HitAction action, int payload, const std::wstring&
             m_monitor.ClearAllAppRules();
             m_snap = m_monitor.GetSnapshot(m_cfg.lang);
             break;
+        case HitAction::BrowseAndBlockApp:
+            BrowseAndBlockAppExe();
+            break;
         case HitAction::SetHistoryPeriod:
             m_uiState.historyPeriod = static_cast<HistoryPeriod>(payload);
             break;
@@ -739,16 +771,33 @@ void AppWindow::ExecuteAction(HitAction action, int payload, const std::wstring&
             break;
         case HitAction::TogglePingEnabled:
             m_cfg.pingEnabled = !m_cfg.pingEnabled;
-            m_monitor.ConfigurePing(m_cfg.pingEnabled, m_cfg.pingTarget, m_cfg.pingIntervalSec);
+            m_monitor.ConfigurePing(m_cfg.pingEnabled, m_cfg.pingTargets, m_cfg.primaryPingIdx, m_cfg.pingIntervalSec);
             m_monitor.SaveConfig(m_cfg);
             break;
         case HitAction::SetPingInterval:
             m_cfg.pingIntervalSec = payload;
-            m_monitor.ConfigurePing(m_cfg.pingEnabled, m_cfg.pingTarget, m_cfg.pingIntervalSec);
+            m_monitor.ConfigurePing(m_cfg.pingEnabled, m_cfg.pingTargets, m_cfg.primaryPingIdx, m_cfg.pingIntervalSec);
             m_monitor.SaveConfig(m_cfg);
             break;
-        case HitAction::ApplyPingTarget:
-            ApplyPingTargetFromInput();
+        case HitAction::AddPingTarget:
+            AddPingTargetFromInput();
+            break;
+        case HitAction::RemovePingTarget:
+            if (payload >= 0 && payload < static_cast<int>(m_cfg.pingTargets.size())) {
+                m_cfg.pingTargets.erase(m_cfg.pingTargets.begin() + payload);
+                if (m_cfg.primaryPingIdx >= static_cast<int>(m_cfg.pingTargets.size())) {
+                    m_cfg.primaryPingIdx = std::max(0, static_cast<int>(m_cfg.pingTargets.size()) - 1);
+                }
+                m_monitor.ConfigurePing(m_cfg.pingEnabled, m_cfg.pingTargets, m_cfg.primaryPingIdx, m_cfg.pingIntervalSec);
+                m_monitor.SaveConfig(m_cfg);
+            }
+            break;
+        case HitAction::SetPrimaryPingTarget:
+            if (payload >= 0 && payload < static_cast<int>(m_cfg.pingTargets.size())) {
+                m_cfg.primaryPingIdx = payload;
+                m_monitor.ConfigurePing(m_cfg.pingEnabled, m_cfg.pingTargets, m_cfg.primaryPingIdx, m_cfg.pingIntervalSec);
+                m_monitor.SaveConfig(m_cfg);
+            }
             break;
         case HitAction::ToggleTbShowPing:
             m_cfg.tbShowPing = !m_cfg.tbShowPing;
@@ -956,7 +1005,7 @@ LRESULT AppWindow::HandleMainMsg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             wchar_t ch = static_cast<wchar_t>(wp);
             if (m_uiState.focusedField == TextFieldId::PingTarget) {
                 if (ch == L'\b') { if (!m_uiState.pingInputText.empty()) m_uiState.pingInputText.pop_back(); }
-                else if (ch == L'\r') ApplyPingTargetFromInput();
+                else if (ch == L'\r') AddPingTargetFromInput();
                 else if (ch >= 33 && ch <= 126 && m_uiState.pingInputText.size() < 48) {
                     m_uiState.pingInputText.push_back(ch);
                 }

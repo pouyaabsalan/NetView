@@ -1075,16 +1075,27 @@ void UiRenderer::RenderMain(HWND hwnd, const TrafficSnapshot& snap, const AppCon
         }
         curY += quotaH + 10.0f;
 
-        // 3) Active Per-App Rules Summary
+        // 3) Active Per-App Rules Summary + Browse (.exe) Button
         D2D1_RECT_F rh = {pad, curY, rightEdge, curY + actHdrH};
+        float xBtn = rtl ? rh.left : rh.right;
+        D2D1_RECT_F addBtn = rtl ? D2D1::RectF(xBtn, rh.top + 2, xBtn + 114, rh.bottom - 2)
+                                 : D2D1::RectF(xBtn - 114, rh.top + 2, xBtn, rh.bottom - 2);
+        m_mainRt->FillRoundedRectangle(RRect(addBtn.left, addBtn.top, addBtn.right, addBtn.bottom, 5.0f),
+                                       Brush(m_mainRt, Color(0x2EE58C, 0.18f)));
+        DrawTextStr(m_mainRt, S.addAppRuleBtn, m_fmtTiny, addBtn, Palette::Green, rtl, DWRITE_TEXT_ALIGNMENT_CENTER);
+        addHit(addBtn, HitAction::BrowseAndBlockApp);
+
         if (!ruledApps.empty()) {
-            D2D1_RECT_F clrBtn = rtl ? D2D1::RectF(rh.left, rh.top + 2, rh.left + 86, rh.bottom - 2)
-                                     : D2D1::RectF(rh.right - 86, rh.top + 2, rh.right, rh.bottom - 2);
+            D2D1_RECT_F clrBtn = rtl ? D2D1::RectF(addBtn.right + 6, rh.top + 2, addBtn.right + 82, rh.bottom - 2)
+                                     : D2D1::RectF(addBtn.left - 82, rh.top + 2, addBtn.left - 6, rh.bottom - 2);
             m_mainRt->FillRoundedRectangle(RRect(clrBtn.left, clrBtn.top, clrBtn.right, clrBtn.bottom, 5.0f), Brush(m_mainRt, Color(0xEF4444, 0.18f)));
             DrawTextStr(m_mainRt, S.clear, m_fmtTiny, clrBtn, Palette::RedBright, rtl, DWRITE_TEXT_ALIGNMENT_CENTER);
             addHit(clrBtn, HitAction::ClearAllAppRules);
         }
-        DrawTextStr(m_mainRt, S.activeRulesTitle, m_fmtBodyBold, rh, Palette::White, rtl, DWRITE_TEXT_ALIGNMENT_LEADING);
+        DrawTextStr(m_mainRt, S.activeRulesTitle, m_fmtBodyBold,
+                    rtl ? D2D1::RectF(addBtn.right + 88, rh.top, rh.right, rh.bottom)
+                        : D2D1::RectF(rh.left, rh.top, addBtn.left - 88, rh.bottom),
+                    Palette::White, rtl, DWRITE_TEXT_ALIGNMENT_LEADING);
         curY += actHdrH;
 
         if (ruledApps.empty()) {
@@ -1194,10 +1205,12 @@ void UiRenderer::RenderMain(HWND hwnd, const TrafficSnapshot& snap, const AppCon
         m_mainRt->PopAxisAlignedClip();
     } else if (uiState.activePage == Page::Settings) {
         // Scrollable Settings:
-        // 1) Connection & Ping card (136px)
-        // 2) Taskbar / Tray Readout card (152px)
-        // 3) General Settings rows (10 rows x 40px)
-        const float pingCardH = 134.0f, tbCardH = 154.0f, rowH = 38.0f, rowGap = 5.0f;
+        // 1) Optional Multi-IP Connection & Ping card (dynamic height)
+        // 2) Taskbar / Tray Readout card (154px)
+        // 3) General Settings rows (10 rows x 38px)
+        const int targetRows = std::max<int>(1, static_cast<int>(cfg.pingTargets.size()));
+        const float pingCardH = 106.0f + targetRows * 28.0f;
+        const float tbCardH = 154.0f, rowH = 38.0f, rowGap = 5.0f;
         const int numRows = 10;
         float totalH = pingCardH + 8.0f + tbCardH + 8.0f + numRows * (rowH + rowGap);
         float viewH = std::max(40.0f, contentBottom - contentTop);
@@ -1208,70 +1221,113 @@ void UiRenderer::RenderMain(HWND hwnd, const TrafficSnapshot& snap, const AppCon
         float curY = contentTop - scroll;
         float rightEdge = W - pad - (uiState.maxScroll > 0 ? 6.0f : 0.0f);
 
-        // --- Section 1: Connection & Ping ---
+        // --- Section 1: Connection & Multi-IP Ping (Optional) ---
         D2D1_RECT_F pc = {pad, curY, rightEdge, curY + pingCardH};
-        m_mainRt->FillRoundedRectangle(RRect(pc.left, pc.top, pc.right, pc.bottom, 10.0f), Brush(m_mainRt, Palette::BgCard));
-        m_mainRt->DrawRoundedRectangle(RRect(pc.left, pc.top, pc.right, pc.bottom, 10.0f), Brush(m_mainRt, Palette::Border), 1.0f);
+        if (pc.bottom >= contentTop && pc.top <= contentBottom) {
+            m_mainRt->FillRoundedRectangle(RRect(pc.left, pc.top, pc.right, pc.bottom, 10.0f), Brush(m_mainRt, Palette::BgCard));
+            m_mainRt->DrawRoundedRectangle(RRect(pc.left, pc.top, pc.right, pc.bottom, 10.0f), Brush(m_mainRt, Palette::Border), 1.0f);
 
-        D2D1_RECT_F pSw = rtl ? D2D1::RectF(pc.left + 10, pc.top + 8, pc.left + 48, pc.top + 28)
-                              : D2D1::RectF(pc.right - 48, pc.top + 8, pc.right - 10, pc.top + 28);
-        DrawToggleSwitch(m_mainRt, pSw, cfg.pingEnabled, isHov(HitAction::TogglePingEnabled));
-        DrawTextStr(m_mainRt, S.secPing, m_fmtBodyBold,
-                    rtl ? D2D1::RectF(pSw.right + 8, pc.top + 6, pc.right - 12, pc.top + 28)
-                        : D2D1::RectF(pc.left + 12, pc.top + 6, pSw.left - 8, pc.top + 28),
-                    Palette::White, rtl, DWRITE_TEXT_ALIGNMENT_LEADING);
-        addHit({pc.left + 8, pc.top + 6, pc.right - 8, pc.top + 30}, HitAction::TogglePingEnabled);
+            D2D1_RECT_F pSw = rtl ? D2D1::RectF(pc.left + 10, pc.top + 8, pc.left + 48, pc.top + 28)
+                                  : D2D1::RectF(pc.right - 48, pc.top + 8, pc.right - 10, pc.top + 28);
+            DrawToggleSwitch(m_mainRt, pSw, cfg.pingEnabled, isHov(HitAction::TogglePingEnabled));
+            DrawTextStr(m_mainRt, S.pingEnable, m_fmtBodyBold,
+                        rtl ? D2D1::RectF(pSw.right + 8, pc.top + 6, pc.right - 12, pc.top + 28)
+                            : D2D1::RectF(pc.left + 12, pc.top + 6, pSw.left - 8, pc.top + 28),
+                        Palette::White, rtl, DWRITE_TEXT_ALIGNMENT_LEADING);
+            addHit({pc.left + 8, pc.top + 6, pc.right - 8, pc.top + 30}, HitAction::TogglePingEnabled);
 
-        // Ping Target input + Apply
-        float py = pc.top + 36.0f;
-        D2D1_RECT_F pApply = rtl ? D2D1::RectF(pc.left + 10, py, pc.left + 72, py + 28)
-                                 : D2D1::RectF(pc.right - 72, py, pc.right - 10, py + 28);
-        m_mainRt->FillRoundedRectangle(RRect(pApply.left, pApply.top, pApply.right, pApply.bottom, 6.0f), Brush(m_mainRt, Palette::Green));
-        DrawTextStr(m_mainRt, S.apply, m_fmtTiny, pApply, Palette::BgHeader, rtl, DWRITE_TEXT_ALIGNMENT_CENTER);
-        addHit(pApply, HitAction::ApplyPingTarget);
+            // Add IP/Domain input + "+ Add"
+            float py = pc.top + 36.0f;
+            D2D1_RECT_F pAdd = rtl ? D2D1::RectF(pc.left + 10, py, pc.left + 76, py + 26)
+                                   : D2D1::RectF(pc.right - 76, py, pc.right - 10, py + 26);
+            m_mainRt->FillRoundedRectangle(RRect(pAdd.left, pAdd.top, pAdd.right, pAdd.bottom, 6.0f), Brush(m_mainRt, Palette::Green));
+            DrawTextStr(m_mainRt, S.pingAddBtn, m_fmtTiny, pAdd, Palette::BgHeader, rtl, DWRITE_TEXT_ALIGNMENT_CENTER);
+            addHit(pAdd, HitAction::AddPingTarget);
 
-        D2D1_RECT_F pInp = rtl ? D2D1::RectF(pApply.right + 6, py, pApply.right + 148, py + 28)
-                               : D2D1::RectF(pApply.left - 148, py, pApply.left - 6, py + 28);
-        m_mainRt->FillRoundedRectangle(RRect(pInp.left, pInp.top, pInp.right, pInp.bottom, 6.0f), Brush(m_mainRt, Palette::BgHeader));
-        m_mainRt->DrawRoundedRectangle(RRect(pInp.left, pInp.top, pInp.right, pInp.bottom, 6.0f),
-                                       Brush(m_mainRt, uiState.focusedField == TextFieldId::PingTarget ? Palette::Green : Palette::Border), 1.3f);
-        std::wstring pDisp = uiState.pingInputText + (uiState.focusedField == TextFieldId::PingTarget ? L"|" : L"");
-        DrawTextStr(m_mainRt, pDisp, m_fmtSmall, pInp, Palette::White, false, DWRITE_TEXT_ALIGNMENT_CENTER);
-        addHit(pInp, HitAction::FocusField, static_cast<int>(TextFieldId::PingTarget));
+            D2D1_RECT_F pInp = rtl ? D2D1::RectF(pAdd.right + 6, py, pAdd.right + 150, py + 26)
+                                   : D2D1::RectF(pAdd.left - 150, py, pAdd.left - 6, py + 26);
+            m_mainRt->FillRoundedRectangle(RRect(pInp.left, pInp.top, pInp.right, pInp.bottom, 6.0f), Brush(m_mainRt, Palette::BgHeader));
+            m_mainRt->DrawRoundedRectangle(RRect(pInp.left, pInp.top, pInp.right, pInp.bottom, 6.0f),
+                                           Brush(m_mainRt, uiState.focusedField == TextFieldId::PingTarget ? Palette::Green : Palette::Border), 1.3f);
+            std::wstring pDisp = uiState.pingInputText + (uiState.focusedField == TextFieldId::PingTarget ? L"|" : L"");
+            DrawTextStr(m_mainRt, pDisp, m_fmtSmall, pInp, Palette::White, false, DWRITE_TEXT_ALIGNMENT_CENTER);
+            addHit(pInp, HitAction::FocusField, static_cast<int>(TextFieldId::PingTarget));
 
-        DrawTextStr(m_mainRt, S.pingTargetLbl, m_fmtTiny,
-                    rtl ? D2D1::RectF(pInp.right + 6, py, pc.right - 12, py + 28)
-                        : D2D1::RectF(pc.left + 12, py, pInp.left - 6, py + 28),
-                    Palette::TextSecondary, rtl, DWRITE_TEXT_ALIGNMENT_LEADING);
+            DrawTextStr(m_mainRt, S.pingTargetLbl, m_fmtTiny,
+                        rtl ? D2D1::RectF(pInp.right + 6, py, pc.right - 12, py + 26)
+                            : D2D1::RectF(pc.left + 12, py, pInp.left - 6, py + 26),
+                        Palette::TextSecondary, rtl, DWRITE_TEXT_ALIGNMENT_LEADING);
 
-        // Ping Interval (1s | 2s | 5s) + Live Status
-        py += 34.0f;
-        const int ivals[3] = {1, 2, 5};
-        const wchar_t* iLbls[3] = {L"1s", L"2s", L"5s"};
-        float ix = rtl ? (pc.right - 12) : (pc.left + 12);
-        DrawTextStr(m_mainRt, S.pingIntervalLbl, m_fmtTiny,
-                    rtl ? D2D1::RectF(ix - 74, py, ix, py + 24) : D2D1::RectF(ix, py, ix + 74, py + 24),
-                    Palette::TextSecondary, rtl, DWRITE_TEXT_ALIGNMENT_LEADING);
-        ix += rtl ? -78.0f : 78.0f;
-        for (int i = 0; i < 3; ++i) {
-            D2D1_RECT_F ir = rtl ? D2D1::RectF(ix - 36, py, ix, py + 24) : D2D1::RectF(ix, py, ix + 36, py + 24);
-            bool sel = (cfg.pingIntervalSec == ivals[i]);
-            m_mainRt->FillRoundedRectangle(RRect(ir.left, ir.top, ir.right, ir.bottom, 5.0f),
-                                           Brush(m_mainRt, sel ? Color(0x2EE58C, 0.22f) : Palette::BgHeader));
-            DrawTextStr(m_mainRt, iLbls[i], m_fmtTiny, ir, sel ? Palette::Green : Palette::TextSecondary, false, DWRITE_TEXT_ALIGNMENT_CENTER);
-            addHit(ir, HitAction::SetPingInterval, ivals[i]);
-            ix += rtl ? -40.0f : 40.0f;
+            // Ping Interval (1s | 2s | 5s)
+            py += 32.0f;
+            const int ivals[3] = {1, 2, 5};
+            const wchar_t* iLbls[3] = {L"1s", L"2s", L"5s"};
+            float ix = rtl ? (pc.right - 12) : (pc.left + 12);
+            DrawTextStr(m_mainRt, S.pingIntervalLbl, m_fmtTiny,
+                        rtl ? D2D1::RectF(ix - 74, py, ix, py + 24) : D2D1::RectF(ix, py, ix + 74, py + 24),
+                        Palette::TextSecondary, rtl, DWRITE_TEXT_ALIGNMENT_LEADING);
+            ix += rtl ? -78.0f : 78.0f;
+            for (int i = 0; i < 3; ++i) {
+                D2D1_RECT_F ir = rtl ? D2D1::RectF(ix - 36, py, ix, py + 24) : D2D1::RectF(ix, py, ix + 36, py + 24);
+                bool sel = (cfg.pingIntervalSec == ivals[i]);
+                m_mainRt->FillRoundedRectangle(RRect(ir.left, ir.top, ir.right, ir.bottom, 5.0f),
+                                               Brush(m_mainRt, sel ? Color(0x2EE58C, 0.22f) : Palette::BgHeader));
+                DrawTextStr(m_mainRt, iLbls[i], m_fmtTiny, ir, sel ? Palette::Green : Palette::TextSecondary, false, DWRITE_TEXT_ALIGNMENT_CENTER);
+                addHit(ir, HitAction::SetPingInterval, ivals[i]);
+                ix += rtl ? -40.0f : 40.0f;
+            }
+
+            // Multi-IP target rows
+            py += 30.0f;
+            if (cfg.pingTargets.empty()) {
+                DrawTextStr(m_mainRt, S.pingNoTargets, m_fmtTiny, {pc.left + 12, py, pc.right - 12, py + 24},
+                            Palette::TextMuted, rtl, DWRITE_TEXT_ALIGNMENT_CENTER);
+            } else {
+                for (size_t i = 0; i < cfg.pingTargets.size(); ++i) {
+                    D2D1_RECT_F tr = {pc.left + 10, py + i * 28.0f, pc.right - 10, py + i * 28.0f + 24.0f};
+                    bool isPrim = (static_cast<int>(i) == cfg.primaryPingIdx);
+                    m_mainRt->FillRoundedRectangle(RRect(tr.left, tr.top, tr.right, tr.bottom, 5.0f),
+                                                   Brush(m_mainRt, isPrim ? Color(0x2EE58C, 0.12f) : Palette::BgHeader));
+
+                    D2D1_RECT_F delR = rtl ? D2D1::RectF(tr.left + 4, tr.top + 2, tr.left + 24, tr.bottom - 2)
+                                           : D2D1::RectF(tr.right - 24, tr.top + 2, tr.right - 4, tr.bottom - 2);
+                    DrawTextStr(m_mainRt, L"✕", m_fmtTiny, delR, Palette::RedBright, false, DWRITE_TEXT_ALIGNMENT_CENTER);
+                    addHit(delR, HitAction::RemovePingTarget, static_cast<int>(i));
+
+                    D2D1_RECT_F starR = rtl ? D2D1::RectF(tr.right - 24, tr.top + 2, tr.right - 4, tr.bottom - 2)
+                                            : D2D1::RectF(tr.left + 4, tr.top + 2, tr.left + 24, tr.bottom - 2);
+                    DrawTextStr(m_mainRt, isPrim ? L"★" : L"☆", m_fmtTiny, starR, isPrim ? Palette::Green : Palette::TextMuted, false, DWRITE_TEXT_ALIGNMENT_CENTER);
+                    addHit(starR, HitAction::SetPrimaryPingTarget, static_cast<int>(i));
+
+                    PingHealth h = PingHealth::Disabled;
+                    int ms = -1;
+                    if (cfg.pingEnabled && i < snap.ping.targets.size()) {
+                        h = snap.ping.targets[i].health;
+                        ms = snap.ping.targets[i].latencyMs;
+                    }
+                    Color pCol = Palette::TextMuted;
+                    std::wstring msTxt = S.pingDisabled;
+                    if (cfg.pingEnabled) {
+                        if (h == PingHealth::Online) { pCol = Palette::Green; msTxt = L"● " + std::to_wstring(ms) + L" ms"; }
+                        else if (h == PingHealth::HighLatency) { pCol = Palette::Amber; msTxt = L"● " + std::to_wstring(ms) + L" ms"; }
+                        else if (h == PingHealth::Offline) { pCol = Palette::RedBright; msTxt = L"● Timeout"; }
+                        else { msTxt = L"● ..."; }
+                    }
+
+                    if (rtl) {
+                        DrawTextStr(m_mainRt, cfg.pingTargets[i], m_fmtSmall, {delR.right + 86, tr.top, starR.left - 6, tr.bottom},
+                                    Palette::White, false, DWRITE_TEXT_ALIGNMENT_TRAILING);
+                        DrawTextStr(m_mainRt, msTxt, m_fmtTiny, {delR.right + 6, tr.top, delR.right + 84, tr.bottom},
+                                    pCol, false, DWRITE_TEXT_ALIGNMENT_LEADING);
+                    } else {
+                        DrawTextStr(m_mainRt, cfg.pingTargets[i], m_fmtSmall, {starR.right + 6, tr.top, delR.left - 86, tr.bottom},
+                                    Palette::White, false, DWRITE_TEXT_ALIGNMENT_LEADING);
+                        DrawTextStr(m_mainRt, msTxt, m_fmtTiny, {delR.left - 84, tr.top, delR.left - 6, tr.bottom},
+                                    pCol, false, DWRITE_TEXT_ALIGNMENT_TRAILING);
+                    }
+                }
+            }
         }
-
-        // Live Ping health status pill inside card
-        py += 28.0f;
-        Color pCol = Palette::TextMuted;
-        std::wstring pHealth = S.pingDisabled;
-        if (snap.ping.health == PingHealth::Online) { pCol = Palette::Green; pHealth = std::wstring(S.pingOnline) + L" (" + std::to_wstring(snap.ping.latencyMs) + L" ms)"; }
-        else if (snap.ping.health == PingHealth::HighLatency) { pCol = Palette::Amber; pHealth = std::wstring(S.pingHigh) + L" (" + std::to_wstring(snap.ping.latencyMs) + L" ms)"; }
-        else if (snap.ping.health == PingHealth::Offline) { pCol = Palette::RedBright; pHealth = S.pingOffline; }
-        DrawTextStr(m_mainRt, std::wstring(L"● ") + pHealth, m_fmtSmall, {pc.left + 12, py, pc.right - 12, py + 24},
-                    pCol, rtl, DWRITE_TEXT_ALIGNMENT_LEADING);
 
         curY += pingCardH + 8.0f;
 

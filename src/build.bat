@@ -6,4 +6,4 @@ python -c "import ctypes,struct; nt=ctypes.WinDLL('ntdll'); d=open(r'..\NetView.
 cd installer
 windres setup.rc -O coff -o setup.o || exit /b 1
 g++ -std=c++20 -O2 -s -Wall -Wextra -municode -mwindows setup.cpp setup.o -o ..\..\NetView-Setup.exe -static-libgcc -static-libstdc++ -Wl,-Bstatic -lstdc++ -lpthread -Wl,-Bdynamic -ld2d1 -ldwrite -ldwmapi -lshell32 -lole32 -luuid -ladvapi32 -luser32 -lgdi32 || exit /b 1
-echo NetView V 0.0.4 build completed successfully.
+echo NetView V 0.0.5 build completed successfully.

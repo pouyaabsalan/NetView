@@ -47,7 +47,8 @@ private:
     void CheckDataQuota();
     void SyncInputsFromConfig();
     void ApplyQuotaFromInput();
-    void ApplyPingTargetFromInput();
+    void AddPingTargetFromInput();
+    void BrowseAndBlockAppExe();
     void RestoreInternetAndClearEnforcement();
     void DoExport(bool isJson);
     void ExecuteAction(HitAction action, int payload, const std::wstring& extraKey);

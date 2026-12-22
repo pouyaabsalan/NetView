@@ -1,6 +1,6 @@
 #pragma once
 #include "netview_types.h"
-#include <unordered_map>
+#include <vector>
 
 namespace nv {
 
@@ -19,6 +19,8 @@ public:
                                       bool isService,
                                       bool blockOut,
                                       bool blockIn);
+
+    static void KillConnectionsForPids(const std::vector<uint32_t>& pids);
 
     static bool SetHotspotModeBlocked(bool enable);
     static void CleanupAllTemporaryRules();

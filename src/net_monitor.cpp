@@ -10,6 +10,7 @@
 #include <tdh.h>
 #include <shlobj.h>
 #include <psapi.h>
+#include <tlhelp32.h>
 #include <winver.h>
 
 #include "net_monitor.h"
@@ -256,6 +257,7 @@ bool NetworkMonitor::Initialize(const std::wstring& dataDir) {
 
     m_running = true;
     RefreshServicesMap();
+    if (m_isAdmin) ReapplyBlockedRules();
     m_ping.Start();
 
     if (m_isAdmin) {
@@ -292,8 +294,8 @@ void NetworkMonitor::SetMonitoring(bool enabled) {
     }
 }
 
-void NetworkMonitor::ConfigurePing(bool enabled, const std::wstring& target, int intervalSec) {
-    m_ping.Configure(enabled, target, intervalSec);
+void NetworkMonitor::ConfigurePing(bool enabled, const std::vector<std::wstring>& targets, int primaryIdx, int intervalSec) {
+    m_ping.Configure(enabled, targets, primaryIdx, intervalSec);
 }
 
 void NetworkMonitor::SaveState() {
@@ -388,26 +390,105 @@ void NetworkMonitor::SetAppPinned(const std::wstring& exeKey, bool pinned) {
     SaveRulesLocked();
 }
 
+void NetworkMonitor::FindExePathAndPids(const std::wstring& exeKey, std::wstring& outPath, std::vector<uint32_t>& outPids) {
+    outPids.clear();
+    bool isSvc = (exeKey.rfind(L"svc:", 0) == 0);
+    std::wstring targetSvc = isSvc ? exeKey.substr(4) : L"";
+
+    {
+        auto rIt = m_rules.find(exeKey);
+        if (rIt != m_rules.end() && !rIt->second.exePath.empty() && outPath.empty()) outPath = rIt->second.exePath;
+        auto aIt = m_apps.find(exeKey);
+        if (aIt != m_apps.end() && !aIt->second.exePath.empty() && outPath.empty()) outPath = aIt->second.exePath;
+    }
+
+    if (isSvc) {
+        for (const auto& kv : m_serviceMap) {
+            if (ToLower(kv.second.first) == targetSvc) {
+                outPids.push_back(kv.first);
+            }
+        }
+        return;
+    }
+
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) return;
+    PROCESSENTRY32W pe{};
+    pe.dwSize = sizeof(pe);
+    if (Process32FirstW(snap, &pe)) {
+        do {
+            if (ToLower(pe.szExeFile) == exeKey) {
+                outPids.push_back(pe.th32ProcessID);
+                if (outPath.empty()) {
+                    HANDLE hp = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pe.th32ProcessID);
+                    if (hp) {
+                        wchar_t buf[MAX_PATH * 2]{};
+                        DWORD len = MAX_PATH * 2;
+                        if (QueryFullProcessImageNameW(hp, 0, buf, &len)) outPath.assign(buf, len);
+                        CloseHandle(hp);
+                    }
+                }
+            }
+        } while (Process32NextW(snap, &pe));
+    }
+    CloseHandle(snap);
+}
+
 bool NetworkMonitor::SetAppBlocked(const std::wstring& exeKey, bool blocked) {
     std::wstring path;
-    bool isSvc = false;
+    std::vector<uint32_t> pids;
+    bool isSvc = (exeKey.rfind(L"svc:", 0) == 0);
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         auto it = m_apps.find(exeKey);
         if (it != m_apps.end()) {
             path = it->second.exePath;
             isSvc = it->second.isService;
-        } else {
-            isSvc = (exeKey.rfind(L"svc:", 0) == 0);
         }
+        FindExePathAndPids(exeKey, path, pids);
     }
     bool ok = FirewallManager::SetAppBlocked(exeKey, path, isSvc, blocked);
     if (ok) {
+        if (blocked && !pids.empty()) {
+            FirewallManager::KillConnectionsForPids(pids);
+        }
         std::lock_guard<std::mutex> lock(m_mutex);
         m_rules[exeKey].blocked = blocked;
+        if (!path.empty()) m_rules[exeKey].exePath = path;
         SaveRulesLocked();
     }
     return ok;
+}
+
+bool NetworkMonitor::AddCustomExeRule(const std::wstring& fullExePath, bool blocked) {
+    if (fullExePath.empty()) return false;
+    auto slash = fullExePath.find_last_of(L"\\/");
+    std::wstring fileName = (slash == std::wstring::npos) ? fullExePath : fullExePath.substr(slash + 1);
+    std::wstring exeKey = ToLower(fileName);
+
+    std::wstring verDesc;
+    QueryVersionString(fullExePath, verDesc);
+    std::wstring baseName = fileName;
+    auto dot = baseName.find_last_of(L'.');
+    if (dot != std::wstring::npos) baseName = baseName.substr(0, dot);
+    std::wstring knownEn = FriendlyWellKnownName(exeKey, Lang::EN);
+    std::wstring knownFa = FriendlyWellKnownName(exeKey, Lang::FA);
+
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        auto& app = m_apps[exeKey];
+        app.exeKey = exeKey;
+        app.exePath = fullExePath;
+        app.subtitle = fileName;
+        app.displayNameEn = !knownEn.empty() ? knownEn : (!verDesc.empty() ? verDesc : baseName);
+        app.displayNameFa = !knownFa.empty() ? knownFa : app.displayNameEn;
+        m_rules[exeKey].exePath = fullExePath;
+        SaveRulesLocked();
+    }
+    if (blocked) {
+        return SetAppBlocked(exeKey, true);
+    }
+    return true;
 }
 
 void NetworkMonitor::SetAppSpeedLimit(const std::wstring& exeKey, uint64_t dlKbps, uint64_t ulKbps) {
@@ -600,7 +681,19 @@ AppConfig NetworkMonitor::LoadConfig() {
         else if (k == "last_quota_reset") cfg.lastQuotaResetKey = Utf8ToWide(v);
         else if (k == "reset_hotkey") cfg.resetHotkey = static_cast<HotkeyMode>(std::clamp(atoi(v.c_str()), 0, 2));
         else if (k == "ping_enabled") cfg.pingEnabled = (v != "0");
-        else if (k == "ping_target" && !v.empty()) cfg.pingTarget = Utf8ToWide(v);
+        else if (k == "ping_target" && !v.empty()) {
+            cfg.pingTarget = Utf8ToWide(v);
+            if (cfg.pingTargets.empty()) cfg.pingTargets.push_back(cfg.pingTarget);
+        }
+        else if (k == "ping_targets") {
+            cfg.pingTargets.clear();
+            std::stringstream ss(v);
+            std::string item;
+            while (std::getline(ss, item, '|')) {
+                if (!item.empty()) cfg.pingTargets.push_back(Utf8ToWide(item));
+            }
+        }
+        else if (k == "ping_primary") cfg.primaryPingIdx = std::max(0, atoi(v.c_str()));
         else if (k == "ping_interval") cfg.pingIntervalSec = std::clamp(atoi(v.c_str()), 1, 10);
         else if (k == "tb_ping") cfg.tbShowPing = (v != "0");
         else if (k == "tb_dl") cfg.tbShowDl = (v != "0");
@@ -642,6 +735,13 @@ void NetworkMonitor::SaveConfig(const AppConfig& cfg) {
         out << "reset_hotkey=" << static_cast<int>(cfg.resetHotkey) << "\n";
         out << "ping_enabled=" << (cfg.pingEnabled ? "1" : "0") << "\n";
         out << "ping_target=" << WideToUtf8(cfg.pingTarget) << "\n";
+        out << "ping_targets=";
+        for (size_t i = 0; i < cfg.pingTargets.size(); ++i) {
+            if (i > 0) out << "|";
+            out << WideToUtf8(cfg.pingTargets[i]);
+        }
+        out << "\n";
+        out << "ping_primary=" << cfg.primaryPingIdx << "\n";
         out << "ping_interval=" << cfg.pingIntervalSec << "\n";
         out << "tb_ping=" << (cfg.tbShowPing ? "1" : "0") << "\n";
         out << "tb_dl=" << (cfg.tbShowDl ? "1" : "0") << "\n";
@@ -661,18 +761,58 @@ void NetworkMonitor::LoadRules() {
     while (std::getline(in, line)) {
         if (line.empty() || line[0] == '#') continue;
         std::istringstream iss(line);
-        std::string key, pinS, blkS, dlS, ulS;
+        std::string key, pinS, blkS, dlS, ulS, pathEnc;
         if (!std::getline(iss, key, '\t')) continue;
         if (!std::getline(iss, pinS, '\t')) continue;
         if (!std::getline(iss, blkS, '\t')) continue;
         if (!std::getline(iss, dlS, '\t')) continue;
-        std::getline(iss, ulS);
+        if (!std::getline(iss, ulS, '\t')) {
+            // Backward compatibility with 5-column rules.tsv
+            ulS = "";
+        } else {
+            std::getline(iss, pathEnc);
+        }
         AppRule r;
         r.pinned = (pinS == "1");
         r.blocked = (blkS == "1");
         r.dlLimitKbps = _strtoui64(dlS.c_str(), nullptr, 10);
         r.ulLimitKbps = _strtoui64(ulS.c_str(), nullptr, 10);
-        m_rules[Utf8ToWide(key)] = r;
+        r.exePath = Utf8ToWide(pathEnc);
+        std::wstring wkey = Utf8ToWide(key);
+        m_rules[wkey] = r;
+        if (!r.exePath.empty()) {
+            auto& app = m_apps[wkey];
+            if (app.exeKey.empty()) {
+                app.exeKey = wkey;
+                app.exePath = r.exePath;
+                app.subtitle = wkey;
+                auto slash = r.exePath.find_last_of(L"\\/");
+                std::wstring fn = (slash == std::wstring::npos) ? r.exePath : r.exePath.substr(slash + 1);
+                auto dot = fn.find_last_of(L'.');
+                std::wstring bn = (dot == std::wstring::npos) ? fn : fn.substr(0, dot);
+                app.displayNameEn = app.displayNameFa = bn;
+            }
+        }
+    }
+}
+
+void NetworkMonitor::ReapplyBlockedRules() {
+    std::vector<std::tuple<std::wstring, std::wstring, bool, std::vector<uint32_t>>> toBlock;
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        for (auto& kv : m_rules) {
+            if (!kv.second.blocked) continue;
+            bool isSvc = (kv.first.rfind(L"svc:", 0) == 0);
+            std::wstring p = kv.second.exePath;
+            std::vector<uint32_t> pids;
+            FindExePathAndPids(kv.first, p, pids);
+            if (!p.empty()) kv.second.exePath = p;
+            toBlock.emplace_back(kv.first, p, isSvc, std::move(pids));
+        }
+    }
+    for (const auto& t : toBlock) {
+        FirewallManager::SetAppBlocked(std::get<0>(t), std::get<1>(t), std::get<2>(t), true);
+        if (!std::get<3>(t).empty()) FirewallManager::KillConnectionsForPids(std::get<3>(t));
     }
 }
 
@@ -682,7 +822,7 @@ void NetworkMonitor::SaveRulesLocked() {
     {
         std::ofstream out(WideToUtf8(tmp).c_str(), std::ios::binary);
         if (!out.is_open()) return;
-        out << "# exe_key\tpinned\tblocked\tdl_kbps\tul_kbps\n";
+        out << "# exe_key\tpinned\tblocked\tdl_kbps\tul_kbps\texe_path\n";
         for (const auto& kv : m_rules) {
             const auto& r = kv.second;
             if (!r.pinned && !r.blocked && r.dlLimitKbps == 0 && r.ulLimitKbps == 0) continue;
@@ -690,7 +830,8 @@ void NetworkMonitor::SaveRulesLocked() {
                 << (r.pinned ? "1" : "0") << "\t"
                 << (r.blocked ? "1" : "0") << "\t"
                 << r.dlLimitKbps << "\t"
-                << r.ulLimitKbps << "\n";
+                << r.ulLimitKbps << "\t"
+                << WideToUtf8(r.exePath) << "\n";
         }
     }
     MoveFileExW(tmp.c_str(), dst.c_str(), MOVEFILE_REPLACE_EXISTING);
@@ -1312,6 +1453,23 @@ void NetworkMonitor::PollLoop() {
         m_watchlistTxHistory.erase(m_watchlistTxHistory.begin()); m_watchlistTxHistory.push_back(wlTxTick);
 
         ApplyPerAppThrottlesLocked();
+
+        // Enforce socket termination for any blocked app that still holds residual active connections
+        if (m_isAdmin) {
+            std::vector<std::wstring> blockedWithConns;
+            for (const auto& kv : m_apps) {
+                auto rIt = m_rules.find(kv.first);
+                if (rIt != m_rules.end() && rIt->second.blocked && (kv.second.activeConns > 0 || kv.second.tickRx > 0 || kv.second.tickTx > 0)) {
+                    blockedWithConns.push_back(kv.first);
+                }
+            }
+            for (const auto& bKey : blockedWithConns) {
+                std::wstring p;
+                std::vector<uint32_t> pids;
+                FindExePathAndPids(bKey, p, pids);
+                if (!pids.empty()) FirewallManager::KillConnectionsForPids(pids);
+            }
+        }
 
         if (++m_saveTickCounter >= 15 || (m_saveTickCounter == 3 && m_dailyMap.find(m_currentDate) == m_dailyMap.end())) {
             if (m_saveTickCounter >= 15) m_saveTickCounter = 0;

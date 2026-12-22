@@ -19,7 +19,7 @@ public:
     void SetMonitoring(bool enabled);
     bool IsMonitoring() const { return m_monitoring.load(); }
 
-    void ConfigurePing(bool enabled, const std::wstring& target, int intervalSec);
+    void ConfigurePing(bool enabled, const std::vector<std::wstring>& targets, int primaryIdx, int intervalSec);
 
     void SaveState();
     void ResetSessionCounter();
@@ -30,6 +30,7 @@ public:
 
     void SetAppPinned(const std::wstring& exeKey, bool pinned);
     bool SetAppBlocked(const std::wstring& exeKey, bool blocked);
+    bool AddCustomExeRule(const std::wstring& fullExePath, bool blocked);
     void SetAppSpeedLimit(const std::wstring& exeKey, uint64_t dlKbps, uint64_t ulKbps);
     void ClearAllAppRules();
     void SetQuotaThrottleActive(bool active);
@@ -101,9 +102,11 @@ private:
     void RollDayIfNeeded(const std::wstring& today);
     void LoadHistory();
     void LoadRules();
+    void ReapplyBlockedRules();
     void SaveHistoryLocked();
     void SaveRulesLocked();
     void ApplyPerAppThrottlesLocked();
+    void FindExePathAndPids(const std::wstring& exeKey, std::wstring& outPath, std::vector<uint32_t>& outPids);
 
     static void WINAPI EtwEventCallback(void* eventRecord);
     void HandleEtwEvent(void* eventRecord);

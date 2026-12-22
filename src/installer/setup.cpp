@@ -20,6 +20,7 @@
 #include <shellapi.h>
 #include <objbase.h>
 #include <tlhelp32.h>
+#include <sddl.h>
 #include <string>
 #include <vector>
 #include <cstdint>
@@ -148,6 +149,99 @@ static bool ExtractPayload(HINSTANCE hInst, const std::wstring& outExePath) {
     return ok && written == finalSz;
 }
 
+static std::wstring EscapeXml(const std::wstring& s) {
+    std::wstring out;
+    out.reserve(s.size() + 8);
+    for (wchar_t ch : s) {
+        if (ch == L'&') out += L"&amp;";
+        else if (ch == L'<') out += L"&lt;";
+        else if (ch == L'>') out += L"&gt;";
+        else if (ch == L'"') out += L"&quot;";
+        else out.push_back(ch);
+    }
+    return out;
+}
+
+static std::wstring GetCurrentUserSidString() {
+    HANDLE hToken = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &hToken)) return L"";
+    DWORD sz = 0;
+    GetTokenInformation(hToken, TokenUser, nullptr, 0, &sz);
+    std::wstring sidStr;
+    if (sz > 0) {
+        std::vector<BYTE> buf(sz);
+        if (GetTokenInformation(hToken, TokenUser, buf.data(), sz, &sz)) {
+            auto* tu = reinterpret_cast<TOKEN_USER*>(buf.data());
+            LPWSTR str = nullptr;
+            if (ConvertSidToStringSidW(tu->User.Sid, &str) && str) {
+                sidStr = str;
+                LocalFree(str);
+            }
+        }
+    }
+    CloseHandle(hToken);
+    return sidStr;
+}
+
+static bool InstallBatterySafeTask(const std::wstring& targetExe, const std::wstring& workDir) {
+    std::wstring sid = GetCurrentUserSidString();
+    wchar_t tmpDir[MAX_PATH]{};
+    GetTempPathW(MAX_PATH, tmpDir);
+    std::wstring xmlPath = std::wstring(tmpDir) + L"NetViewSetupTask.xml";
+    std::wstring userTag = sid.empty() ? L"" : (L"      <UserId>" + EscapeXml(sid) + L"</UserId>\r\n");
+    std::wstring xml =
+        L"<?xml version=\"1.0\" encoding=\"UTF-16\"?>\r\n"
+        L"<Task version=\"1.3\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\r\n"
+        L"  <Triggers>\r\n"
+        L"    <LogonTrigger>\r\n"
+        L"      <Enabled>true</Enabled>\r\n"
+        L"      <Delay>PT2S</Delay>\r\n"
+        + userTag +
+        L"    </LogonTrigger>\r\n"
+        L"  </Triggers>\r\n"
+        L"  <Principals>\r\n"
+        L"    <Principal id=\"Author\">\r\n"
+        + userTag +
+        L"      <LogonType>InteractiveToken</LogonType>\r\n"
+        L"      <RunLevel>HighestAvailable</RunLevel>\r\n"
+        L"    </Principal>\r\n"
+        L"  </Principals>\r\n"
+        L"  <Settings>\r\n"
+        L"    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>\r\n"
+        L"    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>\r\n"
+        L"    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>\r\n"
+        L"    <AllowHardTerminate>false</AllowHardTerminate>\r\n"
+        L"    <StartWhenAvailable>true</StartWhenAvailable>\r\n"
+        L"    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>\r\n"
+        L"    <AllowStartOnDemand>true</AllowStartOnDemand>\r\n"
+        L"    <Enabled>true</Enabled>\r\n"
+        L"    <Hidden>false</Hidden>\r\n"
+        L"    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>\r\n"
+        L"    <Priority>7</Priority>\r\n"
+        L"  </Settings>\r\n"
+        L"  <Actions Context=\"Author\">\r\n"
+        L"    <Exec>\r\n"
+        L"      <Command>" + EscapeXml(targetExe) + L"</Command>\r\n"
+        L"      <Arguments>--startup</Arguments>\r\n"
+        L"      <WorkingDirectory>" + EscapeXml(workDir) + L"</WorkingDirectory>\r\n"
+        L"    </Exec>\r\n"
+        L"  </Actions>\r\n"
+        L"</Task>\r\n";
+    HANDLE hFile = CreateFileW(xmlPath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (hFile != INVALID_HANDLE_VALUE) {
+        WORD bom = 0xFEFF;
+        DWORD written = 0;
+        WriteFile(hFile, &bom, 2, &written, nullptr);
+        WriteFile(hFile, xml.data(), static_cast<DWORD>(xml.size() * sizeof(wchar_t)), &written, nullptr);
+        CloseHandle(hFile);
+        bool ok = RunHidden(std::wstring(L"schtasks.exe /Create /TN \"NetViewAutoStart\" /XML \"") + xmlPath + L"\" /F");
+        DeleteFileW(xmlPath.c_str());
+        if (ok) return true;
+    }
+    std::wstring tr = L"\\\"" + targetExe + L"\\\" --startup";
+    return RunHidden(std::wstring(L"schtasks.exe /Create /TN \"NetViewAutoStart\" /TR \"") + tr + L"\" /SC ONLOGON /RL HIGHEST /F");
+}
+
 static bool PerformInstall(HINSTANCE hInst, bool optFa, bool optAutoStart, bool optDesktop, bool optLaunch) {
     std::wstring localApp = GetSpecialFolder(CSIDL_LOCAL_APPDATA);
     if (localApp.empty()) return false;
@@ -184,7 +278,7 @@ static bool PerformInstall(HINSTANCE hInst, bool optFa, bool optAutoStart, bool 
         if (out.is_open()) {
             out << "lang=" << (optFa ? "fa" : "en") << "\n";
             out << "autostart=" << (optAutoStart ? "1" : "0") << "\n";
-            out << "show_widget=1\nshow_taskbar_widget=1\nwidget_topmost=1\n";
+            out << "show_widget=1\nshow_taskbar_widget=1\nwidget_topmost=1\nping_enabled=1\nping_targets=8.8.8.8|1.1.1.1\n";
         }
     }
 
@@ -199,24 +293,14 @@ static bool PerformInstall(HINSTANCE hInst, bool optFa, bool optAutoStart, bool 
     if (optAutoStart) {
         bool taskOk = false;
         if (IsAdminNow()) {
-            std::wstring tr = L"\\\"" + targetExe + L"\\\" --startup";
-            std::wstring cmd = std::wstring(L"schtasks.exe /Create /TN \"NetViewAutoStart\" /TR \"") +
-                               tr + L"\" /SC ONLOGON /RL HIGHEST /F";
-            taskOk = RunHidden(cmd);
+            taskOk = InstallBatterySafeTask(targetExe, installDir);
         }
-        if (taskOk) {
-            HKEY hk = nullptr;
-            if (RegOpenKeyExW(HKEY_CURRENT_USER, runKey, 0, KEY_SET_VALUE, &hk) == ERROR_SUCCESS) {
-                RegDeleteValueW(hk, L"NetView"); RegCloseKey(hk);
-            }
-        } else {
-            HKEY hk = nullptr;
-            if (RegCreateKeyExW(HKEY_CURRENT_USER, runKey, 0, nullptr, 0, KEY_SET_VALUE, nullptr, &hk, nullptr) == ERROR_SUCCESS) {
-                std::wstring val = L"\"" + targetExe + L"\" --startup";
-                RegSetValueExW(hk, L"NetView", 0, REG_SZ, reinterpret_cast<const BYTE*>(val.c_str()),
-                               static_cast<DWORD>((val.size() + 1) * sizeof(wchar_t)));
-                RegCloseKey(hk);
-            }
+        HKEY hk = nullptr;
+        if (RegCreateKeyExW(HKEY_CURRENT_USER, runKey, 0, nullptr, 0, KEY_SET_VALUE, nullptr, &hk, nullptr) == ERROR_SUCCESS) {
+            std::wstring val = L"\"" + targetExe + (taskOk ? L"\" --startup-fallback" : L"\" --startup");
+            RegSetValueExW(hk, L"NetView", 0, REG_SZ, reinterpret_cast<const BYTE*>(val.c_str()),
+                           static_cast<DWORD>((val.size() + 1) * sizeof(wchar_t)));
+            RegCloseKey(hk);
         }
     }
 
@@ -228,7 +312,7 @@ static bool PerformInstall(HINSTANCE hInst, bool optFa, bool optAutoStart, bool 
                            static_cast<DWORD>((val.size() + 1) * sizeof(wchar_t)));
         };
         setStr(L"DisplayName", L"NetView");
-        setStr(L"DisplayVersion", L"0.0.4");
+        setStr(L"DisplayVersion", L"0.0.5");
         setStr(L"Publisher", L"PouyaDev (Pouya Absalan)");
         setStr(L"DisplayIcon", targetExe);
         setStr(L"InstallLocation", installDir);
@@ -381,7 +465,7 @@ private:
         m_brush->SetColor(D2D1::ColorF(cBgHeader.r, cBgHeader.g, cBgHeader.b, 1.0f));
         m_rt->FillRectangle(D2D1::RectF(0, 0, W, 50), m_brush);
 
-        DrawStr(m_fa ? L"نصب آسان NetView (V 0.0.4)" : L"NetView V 0.0.4 Installer", m_fTitle,
+        DrawStr(m_fa ? L"نصب آسان NetView (V 0.0.5)" : L"NetView V 0.0.5 Installer", m_fTitle,
                 rtl ? D2D1::RectF(140, 8, W - pad, 42) : D2D1::RectF(pad, 8, W - 140, 42),
                 cText, rtl, DWRITE_TEXT_ALIGNMENT_LEADING);
 

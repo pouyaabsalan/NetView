@@ -10,6 +10,7 @@ public:
     static bool IsAdminTaskInstalled();
     static bool InstallAdminStartupTask();
     static void RemoveAdminStartupTask();
+    static void EnsureAutoStartPathCurrent(bool preferAdminTask);
     static bool RelaunchElevated(const std::wstring& extraArgs = L"");
 };
 

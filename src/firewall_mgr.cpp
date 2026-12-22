@@ -1,9 +1,16 @@
-#include "firewall_mgr.h"
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <windows.h>
+#include <iphlpapi.h>
 #include <initguid.h>
 #include <netfw.h>
 #include <oleauto.h>
 #include <mutex>
-#include <vector>
+#include <unordered_set>
+
+#include "firewall_mgr.h"
 
 namespace nv {
 
@@ -38,6 +45,19 @@ static bool RunNetshHidden(const std::wstring& args) {
     return code == 0;
 }
 
+static void EnsureFirewallEnabled(INetFwPolicy2* pol) {
+    if (!pol) return;
+    const NET_FW_PROFILE_TYPE2 profiles[3] = {
+        NET_FW_PROFILE2_DOMAIN, NET_FW_PROFILE2_PRIVATE, NET_FW_PROFILE2_PUBLIC
+    };
+    for (auto p : profiles) {
+        VARIANT_BOOL enabled = VARIANT_FALSE;
+        if (SUCCEEDED(pol->get_FirewallEnabled(p, &enabled)) && enabled == VARIANT_FALSE) {
+            pol->put_FirewallEnabled(p, VARIANT_TRUE);
+        }
+    }
+}
+
 static HRESULT OpenFwPolicyAndRules(INetFwPolicy2** outPol, INetFwRules** outRules) {
     HRESULT hr = CoCreateInstance(CLSID_NetFwPolicy2, nullptr, CLSCTX_INPROC_SERVER,
                                   IID_INetFwPolicy2, reinterpret_cast<void**>(outPol));
@@ -68,36 +88,33 @@ static bool UpsertBlockRule(INetFwRules* rules,
         return true;
     }
 
-    INetFwRule* rule = nullptr;
-    HRESULT hr = rules->Item(bName, &rule);
-    if (SUCCEEDED(hr) && rule) {
-        rule->put_Enabled(VARIANT_TRUE);
-        rule->Release();
-        SysFreeString(bName);
-        return true;
-    }
+    // Remove stale rule and recreate cleanly so properties (program/service) stay accurate
+    rules->Remove(bName);
 
-    // Create new block rule
-    hr = CoCreateInstance(CLSID_NetFwRule, nullptr, CLSCTX_INPROC_SERVER,
-                          IID_INetFwRule, reinterpret_cast<void**>(&rule));
+    INetFwRule* rule = nullptr;
+    HRESULT hr = CoCreateInstance(CLSID_NetFwRule, nullptr, CLSCTX_INPROC_SERVER,
+                                  IID_INetFwRule, reinterpret_cast<void**>(&rule));
     if (FAILED(hr) || !rule) {
         SysFreeString(bName);
         return false;
     }
 
     BSTR bGrp = SysAllocString(L"NetView Rules");
+    BSTR bIf = SysAllocString(L"All");
     rule->put_Name(bName);
     if (bGrp) { rule->put_Grouping(bGrp); SysFreeString(bGrp); }
+    if (bIf) { rule->put_InterfaceTypes(bIf); SysFreeString(bIf); }
     rule->put_Action(NET_FW_ACTION_BLOCK);
     rule->put_Direction(dir);
     rule->put_Profiles(NET_FW_PROFILE2_ALL);
+    rule->put_EdgeTraversal(VARIANT_FALSE);
     rule->put_Enabled(VARIANT_TRUE);
 
     bool targetSet = false;
     if (isService && exeKey.rfind(L"svc:", 0) == 0) {
         std::wstring svc = exeKey.substr(4);
         BSTR bSvc = SysAllocString(svc.c_str());
-        BSTR bApp = SysAllocString(L"%SystemRoot%\\system32\\svchost.exe");
+        BSTR bApp = SysAllocString(exePath.empty() ? L"%SystemRoot%\\system32\\svchost.exe" : exePath.c_str());
         if (bApp) { rule->put_ApplicationName(bApp); SysFreeString(bApp); }
         if (bSvc) {
             if (SUCCEEDED(rule->put_ServiceName(bSvc))) targetSet = true;
@@ -117,6 +134,14 @@ static bool UpsertBlockRule(INetFwRules* rules,
     }
     rule->Release();
     SysFreeString(bName);
+
+    // netsh fallback if COM rule addition failed
+    if (!ok && !exePath.empty() && !isService) {
+        std::wstring dirStr = (dir == NET_FW_RULE_DIR_OUT) ? L"out" : L"in";
+        ok = RunNetshHidden(L"advfirewall firewall add rule name=\"" + ruleName +
+                            L"\" dir=" + dirStr + L" action=block program=\"" + exePath +
+                            L"\" enable=yes profile=any");
+    }
     return ok;
 }
 
@@ -176,12 +201,18 @@ bool FirewallManager::SetAppBlocked(const std::wstring& exeKey,
     INetFwPolicy2* pol = nullptr;
     INetFwRules* rules = nullptr;
     if (SUCCEEDED(OpenFwPolicyAndRules(&pol, &rules)) && rules) {
+        if (block) EnsureFirewallEnabled(pol);
         std::wstring sk = SanitizeRuleKey(exeKey);
         bool o1 = UpsertBlockRule(rules, L"NetView_Blk_Out_" + sk, exeKey, exePath, isService, NET_FW_RULE_DIR_OUT, block);
         bool o2 = UpsertBlockRule(rules, L"NetView_Blk_In_" + sk, exeKey, exePath, isService, NET_FW_RULE_DIR_IN, block);
         ok = o1 && o2;
         rules->Release();
         pol->Release();
+    } else if (!block) {
+        std::wstring sk = SanitizeRuleKey(exeKey);
+        RunNetshHidden(L"advfirewall firewall delete rule name=\"NetView_Blk_Out_" + sk + L"\"");
+        RunNetshHidden(L"advfirewall firewall delete rule name=\"NetView_Blk_In_" + sk + L"\"");
+        ok = true;
     }
 
     if (comInit) CoUninitialize();
@@ -200,6 +231,7 @@ bool FirewallManager::SetAppThrottleBlocked(const std::wstring& exeKey,
     INetFwPolicy2* pol = nullptr;
     INetFwRules* rules = nullptr;
     if (SUCCEEDED(OpenFwPolicyAndRules(&pol, &rules)) && rules) {
+        if (blockOut || blockIn) EnsureFirewallEnabled(pol);
         std::wstring sk = SanitizeRuleKey(exeKey);
         bool o1 = UpsertBlockRule(rules, L"NetView_Thr_Out_" + sk, exeKey, exePath, isService, NET_FW_RULE_DIR_OUT, blockOut);
         bool o2 = UpsertBlockRule(rules, L"NetView_Thr_In_" + sk, exeKey, exePath, isService, NET_FW_RULE_DIR_IN, blockIn);
@@ -210,6 +242,32 @@ bool FirewallManager::SetAppThrottleBlocked(const std::wstring& exeKey,
 
     if (comInit) CoUninitialize();
     return ok;
+}
+
+void FirewallManager::KillConnectionsForPids(const std::vector<uint32_t>& pids) {
+    if (pids.empty()) return;
+    std::unordered_set<uint32_t> targetSet(pids.begin(), pids.end());
+
+    DWORD sz = 0;
+    GetExtendedTcpTable(nullptr, &sz, FALSE, AF_INET, TCP_TABLE_OWNER_PID_CONNECTIONS, 0);
+    if (sz == 0) return;
+
+    std::vector<BYTE> buf(sz);
+    if (GetExtendedTcpTable(buf.data(), &sz, FALSE, AF_INET, TCP_TABLE_OWNER_PID_CONNECTIONS, 0) != NO_ERROR) return;
+
+    auto* tbl = reinterpret_cast<PMIB_TCPTABLE_OWNER_PID>(buf.data());
+    for (DWORD i = 0; i < tbl->dwNumEntries; ++i) {
+        const auto& r = tbl->table[i];
+        if (r.dwState != MIB_TCP_STATE_LISTEN && targetSet.count(r.dwOwningPid)) {
+            MIB_TCPROW killRow{};
+            killRow.dwState = MIB_TCP_STATE_DELETE_TCB;
+            killRow.dwLocalAddr = r.dwLocalAddr;
+            killRow.dwLocalPort = r.dwLocalPort;
+            killRow.dwRemoteAddr = r.dwRemoteAddr;
+            killRow.dwRemotePort = r.dwRemotePort;
+            SetTcpEntry(&killRow);
+        }
+    }
 }
 
 bool FirewallManager::SetHotspotModeBlocked(bool enable) {
@@ -224,6 +282,7 @@ bool FirewallManager::SetHotspotModeBlocked(bool enable) {
     INetFwPolicy2* pol = nullptr;
     INetFwRules* rules = nullptr;
     if (SUCCEEDED(OpenFwPolicyAndRules(&pol, &rules)) && rules) {
+        if (enable) EnsureFirewallEnabled(pol);
         ok = true;
         for (const wchar_t* svc : kHotspotServices) {
             std::wstring key = std::wstring(L"svc:") + svc;

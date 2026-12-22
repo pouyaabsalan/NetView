@@ -19,19 +19,27 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
     }
 
     std::wstring args = cmdLine ? cmdLine : L"";
-    bool isStartup = (args.find(L"--startup") != std::wstring::npos);
+    bool isStartupFallback = (args.find(L"--startup-fallback") != std::wstring::npos);
+    bool isStartup = isStartupFallback || (args.find(L"--startup") != std::wstring::npos);
     bool startMinimized = (args.find(L"--minimized") != std::wstring::npos);
     bool isRelaunch = (args.find(L"--elevated-relaunch") != std::wstring::npos);
 
+    if (isStartupFallback) {
+        // Wait for the elevated Task Scheduler instance to start first; if it is already running, exit silently
+        Sleep(6000);
+    }
+
     HANDLE hMutex = nullptr;
-    for (int attempt = 0; attempt < (isRelaunch ? 20 : 1); ++attempt) {
+    for (int attempt = 0; attempt < (isRelaunch ? 25 : 1); ++attempt) {
         hMutex = CreateMutexW(nullptr, FALSE, L"Local\\NetViewSingleInstanceMutex");
         if (hMutex && GetLastError() == ERROR_ALREADY_EXISTS) {
             CloseHandle(hMutex);
             hMutex = nullptr;
             if (isRelaunch) { Sleep(150); continue; }
-            HWND existing = FindWindowW(L"NetViewMainWndClass", nullptr);
-            if (existing) PostMessageW(existing, WM_APP + 102, 0, 0);
+            if (!isStartupFallback) {
+                HWND existing = FindWindowW(L"NetViewMainWndClass", nullptr);
+                if (existing) PostMessageW(existing, WM_APP + 102, 0, 0);
+            }
             return 0;
         }
         break;

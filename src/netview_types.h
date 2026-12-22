@@ -23,7 +23,7 @@
 namespace nv {
 
 inline constexpr const wchar_t* kAppName       = L"NetView";
-inline constexpr const wchar_t* kAppVersion    = L"V 0.0.4";
+inline constexpr const wchar_t* kAppVersion    = L"V 0.0.5";
 inline constexpr const wchar_t* kDeveloperName = L"PouyaDev (Pouya Absalan)";
 inline constexpr const wchar_t* kGitHubUrl     = L"https://github.com/pouyaabsalan/NetView";
 inline constexpr const wchar_t* kTelegramUrl   = L"https://t.me/pouyaabsalandev";
@@ -142,12 +142,22 @@ struct AppRule {
     uint64_t dlLimitKbps = 0;  // 0 = unlimited (KB/s)
     uint64_t ulLimitKbps = 0;  // 0 = unlimited (KB/s)
     bool throttledNow = false; // Runtime token-bucket indicator
+    std::wstring exePath;      // Persisted full path for reliable boot-time re-blocking
+};
+
+struct PingTargetResult {
+    std::wstring host;
+    PingHealth health = PingHealth::Disabled;
+    int latencyMs = -1;
+    bool isPrimary = false;
 };
 
 struct PingStatus {
     PingHealth health = PingHealth::Disabled;
     int latencyMs = -1;
+    std::wstring primaryHost;
     std::wstring lastError;
+    std::vector<PingTargetResult> targets;
 };
 
 struct AppConfig {
@@ -180,9 +190,11 @@ struct AppConfig {
     // Hotkey
     HotkeyMode resetHotkey = HotkeyMode::CtrlShiftR;
 
-    // Connection & Ping
+    // Connection & Ping (Optional, Multi-IP)
     bool pingEnabled = true;
     std::wstring pingTarget = L"8.8.8.8";
+    std::vector<std::wstring> pingTargets = {L"8.8.8.8", L"1.1.1.1"};
+    int primaryPingIdx = 0;
     int pingIntervalSec = 2; // 1, 2, or 5
 
     // Customizable Taskbar Readout
@@ -403,6 +415,7 @@ inline void MigratePreviousDataIfNeeded(const std::wstring& targetDataDir) {
     auto parentPos = exeDir.find_last_of(L"\\/");
     if (parentPos != std::wstring::npos) {
         std::wstring parent = exeDir.substr(0, parentPos);
+        candidates.push_back(parent + L"\\V 0.0.4\\data");
         candidates.push_back(parent + L"\\V 0.0.3\\data");
         candidates.push_back(parent + L"\\V 0.0.2\\data");
         candidates.push_back(parent + L"\\V 0.0.1\\data");
@@ -506,6 +519,7 @@ struct Strings {
     const wchar_t* schedManual;
     const wchar_t* activeRulesTitle;
     const wchar_t* noActiveRules;
+    const wchar_t* addAppRuleBtn;
     const wchar_t* histDaily;
     const wchar_t* histWeekly;
     const wchar_t* histMonthly;
@@ -528,6 +542,8 @@ struct Strings {
     const wchar_t* secPing;
     const wchar_t* pingEnable;
     const wchar_t* pingTargetLbl;
+    const wchar_t* pingAddBtn;
+    const wchar_t* pingNoTargets;
     const wchar_t* pingIntervalLbl;
     const wchar_t* pingOnline;
     const wchar_t* pingHigh;
@@ -641,6 +657,7 @@ inline const Strings& GetStrings(Lang lang) {
         L"دستی",
         L"قوانین فعال برنامه‌ها",
         L"هیچ قانون سرعت یا مسدودسازی فعالی وجود ندارد.",
+        L"+ افزودن برنامه (.exe)",
         L"روزانه",
         L"هفتگی",
         L"ماهانه",
@@ -661,8 +678,10 @@ inline const Strings& GetStrings(Lang lang) {
         L"دسترسی کامل ادمین در استارت‌آپ",
         L"تنظیمات عمومی",
         L"وضعیت اتصال و پینگ (Connection & Ping)",
-        L"فعال‌سازی پایش پینگ",
-        L"آدرس پینگ (دامنه یا IP):",
+        L"فعال‌سازی پایش پینگ (اختیاری)",
+        L"افزودن IP یا دامنه جدید:",
+        L"+ افزودن",
+        L"هیچ آدرسی اضافه نشده است.",
         L"بازه پینگ:",
         L"آنلاین",
         L"تاخیر بالا",
@@ -774,6 +793,7 @@ inline const Strings& GetStrings(Lang lang) {
         L"Manual",
         L"Active Per-App Rules",
         L"No active speed limits or block rules.",
+        L"+ Add App (.exe)",
         L"Daily",
         L"Weekly",
         L"Monthly",
@@ -794,8 +814,10 @@ inline const Strings& GetStrings(Lang lang) {
         L"UAC-Free Admin Startup",
         L"General Settings",
         L"Connection & Ping",
-        L"Enable Ping Monitor",
-        L"Ping Target (Domain or IP):",
+        L"Enable Ping Monitor (Optional)",
+        L"Add IP or Domain:",
+        L"+ Add",
+        L"No ping targets configured.",
         L"Ping Interval:",
         L"Online",
         L"High Latency",
