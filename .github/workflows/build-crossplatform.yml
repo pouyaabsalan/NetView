@@ -1,0 +1,97 @@
+name: Build Linux & macOS Releases
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'src/shared/**'
+      - 'src/linux/**'
+      - 'src/macos/**'
+      - '.github/workflows/build-crossplatform.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++ pkg-config libgtk-3-dev libcurl4-openssl-dev dpkg-dev python3
+
+      - name: Compile and run Linux unit & Cairo render tests
+        run: |
+          g++ -std=c++20 -O2 -Wall -Wextra \
+            src/shared/test_cross.cpp \
+            src/shared/netview_store.cpp \
+            src/shared/netview_ui.cpp \
+            -o /tmp/test_cross_linux \
+            $(pkg-config --cflags --libs gtk+-3.0) -lpthread
+          /tmp/test_cross_linux
+
+      - name: Build Linux ELF, tar.gz and .deb packages
+        run: |
+          chmod +x src/linux/build_linux.sh
+          bash src/linux/build_linux.sh dist/linux
+          dpkg-deb -I dist/linux/NetView-V0.0.6-linux-amd64.deb
+          dpkg-deb -c dist/linux/NetView-V0.0.6-linux-amd64.deb
+
+      - name: Upload Linux workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: netview-linux
+          path: |
+            dist/linux/NetView-V0.0.6-linux-amd64.deb
+            dist/linux/NetView-V0.0.6-linux-x64.tar.gz
+
+      - name: Attach Linux packages to GitHub Release v0.0.6
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload v0.0.6 \
+            dist/linux/NetView-V0.0.6-linux-amd64.deb \
+            dist/linux/NetView-V0.0.6-linux-x64.tar.gz \
+            --clobber
+
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compile and run macOS unit & Quartz render tests
+        run: |
+          clang++ -std=c++20 -O2 -Wall -Wextra -fobjc-arc -ObjC++ \
+            src/shared/test_cross.cpp \
+            src/shared/netview_store.cpp \
+            src/shared/netview_ui.cpp \
+            -o /tmp/test_cross_mac \
+            -framework Cocoa -framework CoreGraphics -framework CoreText
+          /tmp/test_cross_mac
+
+      - name: Build macOS Universal .app, .zip and .dmg packages
+        run: |
+          chmod +x src/macos/build_macos.sh
+          bash src/macos/build_macos.sh dist/macos
+          lipo -info dist/macos/NetView.app/Contents/MacOS/NetView
+
+      - name: Upload macOS workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: netview-macos
+          path: |
+            dist/macos/NetView-V0.0.6-macOS-universal.dmg
+            dist/macos/NetView-V0.0.6-macOS-universal.zip
+
+      - name: Attach macOS packages to GitHub Release v0.0.6
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload v0.0.6 \
+            dist/macos/NetView-V0.0.6-macOS-universal.dmg \
+            dist/macos/NetView-V0.0.6-macOS-universal.zip \
+            --clobber
