@@ -2,11 +2,11 @@
 
 [**English**](README.md) | [**فارسی**](README.fa.md) | [**العربية**](README.ar.md) | [**Русский**](README.ru.md) | [**中文**](README.zh.md) | **हिन्दी** | [**Changelog**](CHANGELOG.md)
 
-[![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-0078D6?style=flat-square)](https://github.com/pouyaabsalan/NetView/releases)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-0078D6?style=flat-square)](https://github.com/pouyaabsalan/NetView/releases)
 [![Size](https://img.shields.io/badge/Portable%20Size-~1.58%20MB-38BDF8?style=flat-square)](https://github.com/pouyaabsalan/NetView/releases)
 [![Telegram](https://img.shields.io/badge/Telegram-@pouyaabsalandev-26A5E4?style=flat-square)](https://t.me/pouyaabsalandev)
 
-**NetView** Windows 10 और 11 के लिए एक हल्का और तेज़ नेटिव नेटवर्क मॉनिटर है, जिसे रियल-टाइम इंटरनेट स्पीड देखने, डेटा खपत करने वाले ऐप्स व Windows सेवाओं की पहचान करने, वॉचलिस्ट प्रबंधित करने, स्पीड लिमिट या फ़ायरवॉल ब्लॉक लगाने और पिंग मॉनिटर करने के लिए बनाया गया है।
+**NetView** **Windows 10/11, Linux और macOS (Universal)** के लिए एक हल्का और तेज़ नेटिव नेटवर्क मॉनिटर है, जिसे रियल-टाइम इंटरनेट स्पीड देखने, डेटा खपत करने वाले ऐप्स व सिस्टम सेवाओं की पहचान करने, वॉचलिस्ट प्रबंधित करने, स्पीड लिमिट या फ़ायरवॉल ब्लॉक लगाने और पिंग मॉनिटर करने के लिए बनाया गया है।
 
 **डेवलपर:** **PouyaDev** (Pouya Absalan)  
 **टेलीग्राम चैनल:** [t.me/pouyaabsalandev](https://t.me/pouyaabsalandev)
@@ -25,6 +25,8 @@
 ---
 
 ## V 0.0.6 में नया क्या है
+
+- **Linux और macOS संस्करण**: **Linux** (`.deb` व `.tar.gz`) और **macOS Universal (`arm64 + x86_64` `.dmg` व `.zip`)** के लिए आधिकारिक नेटिव संस्करण जोड़े गए।
 
 - **टास्कबार पिंग स्लाइडर मोड**: घड़ी के पास सभी कॉन्फ़िगर किए गए पिंग लक्ष्यों को संख्या के साथ क्रमशः दिखाने के लिए स्लाइडर जोड़ा गया।
 - **लोकल बनाम पब्लिक IP चयन**: सेटिंग्स से मुख्य विंडो के शीर्ष पर लोकल या पब्लिक IP दिखाने का विकल्प जोड़ा गया।

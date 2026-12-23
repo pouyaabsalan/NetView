@@ -2,11 +2,11 @@
 
 [**English**](README.md) | [**فارسی**](README.fa.md) | [**العربية**](README.ar.md) | **Русский** | [**中文**](README.zh.md) | [**हिन्दी**](README.hi.md) | [**Changelog**](CHANGELOG.md)
 
-[![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-0078D6?style=flat-square)](https://github.com/pouyaabsalan/NetView/releases)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-0078D6?style=flat-square)](https://github.com/pouyaabsalan/NetView/releases)
 [![Size](https://img.shields.io/badge/Portable%20Size-~1.58%20MB-38BDF8?style=flat-square)](https://github.com/pouyaabsalan/NetView/releases)
 [![Telegram](https://img.shields.io/badge/Telegram-@pouyaabsalandev-26A5E4?style=flat-square)](https://t.me/pouyaabsalandev)
 
-**NetView** — лёгкий нативный монитор сети для Windows 10 и 11. Приложение отслеживает скорость интернета в реальном времени, показывает какие программы и службы Windows расходуют трафик, позволяет ограничивать скорость или блокировать доступ в сеть, контролировать квоты и проверять задержку (Ping).
+**NetView** — лёгкий нативный монитор сети для **Windows 10/11, Linux и macOS (Universal)**. Приложение отслеживает скорость интернета в реальном времени, показывает какие программы и системные службы расходуют трафик, позволяет ограничивать скорость или блокировать доступ в сеть, контролировать квоты и проверять задержку (Ping).
 
 **Разработчик:** **PouyaDev** (Pouya Absalan)  
 **Telegram-канал:** [t.me/pouyaabsalandev](https://t.me/pouyaabsalandev)
@@ -25,6 +25,8 @@
 ---
 
 ## Что нового в V 0.0.6
+
+- **Версии для Linux и macOS**: добавлены нативные сборки для **Linux** (`.deb` и `.tar.gz`) и **macOS Universal (`arm64 + x86_64`)** (`.dmg` и `.zip`).
 
 - **Режим слайдера Ping у часов**: циклическое отображение всех настроенных целей Ping на панели задач с нумерацией (`1: 42ms`, `2: 165ms`).
 - **Выбор локального или публичного IP**: настройка отображения в верхней части главного окна между локальным IP сети (`LAN`) и внешним IP (`WAN`).

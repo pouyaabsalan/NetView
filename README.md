@@ -2,11 +2,11 @@
 
 **English** | [**فارسی**](README.fa.md) | [**العربية**](README.ar.md) | [**Русский**](README.ru.md) | [**中文**](README.zh.md) | [**हिन्दी**](README.hi.md) | [**Changelog**](CHANGELOG.md)
 
-[![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-0078D6?style=flat-square)](https://github.com/pouyaabsalan/NetView/releases)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-0078D6?style=flat-square)](https://github.com/pouyaabsalan/NetView/releases)
 [![Size](https://img.shields.io/badge/Portable%20Size-~1.58%20MB-38BDF8?style=flat-square)](https://github.com/pouyaabsalan/NetView/releases)
 [![Telegram](https://img.shields.io/badge/Telegram-@pouyaabsalandev-26A5E4?style=flat-square)](https://t.me/pouyaabsalandev)
 
-**NetView** is a lightweight, standalone Windows network monitor and bandwidth manager built to track real-time internet speeds, identify which applications or Windows services are consuming data, enforce speed limits or firewall blocks, monitor connection latency, and prevent unexpected quota overages.
+**NetView** is a lightweight, standalone cross-platform network monitor and bandwidth manager for **Windows 10/11**, **Linux**, and **macOS** built to track real-time internet speeds, identify which applications or system services are consuming data, enforce speed limits or firewall blocks, monitor connection latency, and prevent unexpected quota overages.
 
 **Developer:** **PouyaDev** (Pouya Absalan)  
 **Telegram Channel:** [t.me/pouyaabsalandev](https://t.me/pouyaabsalandev)
@@ -37,7 +37,11 @@
 
 | Version | Release | Portable `.exe` | Easy Installer `.exe` |
 |---|---|---|---|
-| **V 0.0.6 (Latest)** | [v0.0.6](https://github.com/pouyaabsalan/NetView/releases/tag/v0.0.6) | `NetView.exe` (~1.58 MB) | `NetView-Setup.exe` (~2.00 MB) |
+| **V 0.0.6 (Latest)** | [v0.0.6](https://github.com/pouyaabsalan/NetView/releases/tag/v0.0.6) | Windows: `NetView.exe` (~1.58 MB) • Linux: `.tar.gz` (~185 KB) • macOS: `.zip` (~322 KB) | Windows: `NetView-Setup.exe` (~2.00 MB) • Linux: `.deb` (~165 KB) • macOS: `.dmg` (~655 KB, Universal `arm64 + x86_64`) |
+
+#### Install Notes for Linux & macOS
+- **Linux (Ubuntu / Debian / `.deb`)**: `sudo apt install ./NetView-V0.0.6-linux-amd64.deb` (or extract `NetView-V0.0.6-linux-x64.tar.gz` and run `./install.sh`).
+- **macOS (Apple Silicon & Intel Universal)**: Open `NetView-V0.0.6-macOS-universal.dmg` and drag **NetView** to **Applications** (on first launch, right-click → **Open** or run `xattr -cr /Applications/NetView.app` if Gatekeeper prompts for unsigned builds).
 | **V 0.0.5** | [v0.0.5](https://github.com/pouyaabsalan/NetView/releases/tag/v0.0.5) | `NetView.exe` (~1.51 MB) | `NetView-Setup.exe` (~1.96 MB) |
 | **V 0.0.4** | [v0.0.4](https://github.com/pouyaabsalan/NetView/releases/tag/v0.0.4) | `NetView.exe` (~1.45 MB) | `NetView-Setup.exe` (~1.91 MB) |
 | **V 0.0.3** | [v0.0.3](https://github.com/pouyaabsalan/NetView/releases/tag/v0.0.3) | `NetView.exe` (~1.39 MB) | `NetView-Setup.exe` (~1.88 MB) |
@@ -49,6 +53,7 @@
 ## Version History / تاریخچه تغییرات نسخه‌ها
 
 ### V 0.0.6
+- **Cross-Platform Editions (Linux & macOS)**: Added native lightweight editions for **Linux** (`.deb` and portable `.tar.gz`) and **macOS Universal (`arm64` + `x86_64` `.dmg` and `.zip`)** with native system network tracking, floating mini-widget, taskbar/menu-bar Ping Slider, 6-language UI, and auto-start.
 - **Taskbar Ping Slider Mode**: Added an optional slider mode to the taskbar readout that cycles through all configured ping targets and separates each target cleanly by index (`1: 42ms`, `2: 165ms`).
 - **Local vs. Public IP Header Selector**: Added a Settings option to choose whether the main status header displays your **Local Network IP (`LAN`)** or **Public IP (`WAN`)**, with the same 1-click Eye masking toggle.
 - **Floating Widget Ping List**: Added a **Ping** mode to the floating desktop widget alongside **All** and **Watchlist** to display all numbered ping targets with live latencies.
@@ -94,6 +99,7 @@
 
 ### تغییرات نسخه‌ها (تیتر‌وار)
 - **نسخه V 0.0.6**:
+  - **انتشار نسخه بومی لینوکس و مک**: عرضه رسمی برای **لینوکس** (پکیج `.deb` و نسخه پرتابل `.tar.gz`) و **مک Universal (`arm64 + x86_64` فایل `.dmg` و `.zip`)** با تمام قابلیت‌ها و نمایشگر نوار منو.
   - **حالت اسلایدر پینگ کنار ساعت**: چرخش تمام پینگ‌های تعریف‌شده در نوار وظیفه و تفکیک عددی آن‌ها (`1: 42ms`، `2: 165ms`).
   - **انتخاب نوع IP هدر (داخلی یا پابلیک)**: امکان نمایش IP شبکه داخلی یا IP عمومی اینترنت در بالای صفحه اصلی از طریق تنظیمات.
   - **نمایش لیست پینگ‌ها در ویجت شناور**: افزوده شدن حالت **پینگ** به ویجت شناور دسکتاپ کنار حالت‌های **همه** و **منتخب**.

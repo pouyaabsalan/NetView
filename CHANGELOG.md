@@ -2,6 +2,7 @@
 
 ## V 0.0.6
 ### English
+- **Linux & macOS Editions**: Added native **Linux** (`.deb` & `.tar.gz`) and **macOS Universal (`arm64 + x86_64` `.dmg` & `.zip`)** builds.
 - **Taskbar Ping Slider**: Added a numbered slider mode (`1: 42ms`, `2: 165ms`) to the taskbar readout to cycle through all configured ping targets.
 - **Local IP vs. Public IP Display**: Added a Settings selector to display either Local Network IP (`LAN`) or Public IP (`WAN`) in the status header.
 - **Floating Widget Ping List**: Added a live numbered Ping List mode to the floating desktop widget alongside All and Watchlist.
@@ -10,6 +11,7 @@
 - **Categorized Settings**: Grouped Settings into 5 collapsible categories with dedicated sub-options.
 
 ### فارسی
+- **نسخه‌های لینوکس و مک**: انتشار رسمی نسخه بومی برای **لینوکس** (`.deb` و `.tar.gz`) و **مک Universal (`arm64 + x86_64` `.dmg` و `.zip`)**.
 - **اسلایدر پینگ کنار ساعت**: نمایش دوره‌ای تمام پینگ‌ها با تفکیک عددی (`1: 42ms`، `2: 165ms`) در نمایشگر کنار ساعت.
 - **انتخاب نمایش IP داخلی یا پابلیک**: امکان انتخاب نوع IP نمایشی بالای صفحه اصلی از بخش تنظیمات.
 - **لیست پینگ‌ها در ویجت شناور**: افزوده شدن حالت نمایش لیست کامل پینگ‌ها به ویجت شناور دسکتاپ.

@@ -2,11 +2,11 @@
 
 [**English**](README.md) | [**فارسی**](README.fa.md) | [**العربية**](README.ar.md) | [**Русский**](README.ru.md) | **中文** | [**हिन्दी**](README.hi.md) | [**Changelog**](CHANGELOG.md)
 
-[![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-0078D6?style=flat-square)](https://github.com/pouyaabsalan/NetView/releases)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-0078D6?style=flat-square)](https://github.com/pouyaabsalan/NetView/releases)
 [![Size](https://img.shields.io/badge/Portable%20Size-~1.58%20MB-38BDF8?style=flat-square)](https://github.com/pouyaabsalan/NetView/releases)
 [![Telegram](https://img.shields.io/badge/Telegram-@pouyaabsalandev-26A5E4?style=flat-square)](https://t.me/pouyaabsalandev)
 
-**NetView** 是一款轻量级 Windows 10 / 11 原生网络监控与带宽管理工具，旨在实时监测上传下载速度、识别消耗流量的程序与系统服务、管理关注列表、控制单应用限速或拦截联网、监控多节点 Ping 延迟，并有效防止流量超额。
+**NetView** 是一款轻量级跨平台原生网络监控与带宽管理工具，支持 **Windows 10/11、Linux 与 macOS (Universal)**，旨在实时监测上传下载速度、识别消耗流量的程序与系统服务、管理关注列表、控制单应用限速或拦截联网、监控多节点 Ping 延迟，并有效防止流量超额。
 
 **开发者：** **PouyaDev** (Pouya Absalan)  
 **Telegram 频道：** [t.me/pouyaabsalandev](https://t.me/pouyaabsalandev)
@@ -25,6 +25,8 @@
 ---
 
 ## V 0.0.6 更新日志
+
+- **新增 Linux 与 macOS 原生版本**：正式发布 **Linux**（`.deb` 与 `.tar.gz`）和 **macOS Universal（`arm64 + x86_64` `.dmg` 与 `.zip`）** 版本。
 
 - **任务栏 Ping 轮播模式**：在时钟旁的任务栏显示中新增轮播滑块模式，按编号依次展示全部配置的 Ping 目标。
 - **内网 IP / 公网 IP 显示切换**：可在设置中选择主界面顶部显示本地局域网 IP（LAN）或公网 IP（WAN）。

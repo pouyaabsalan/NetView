@@ -2,11 +2,11 @@
 
 [**English**](README.md) | [**فارسی**](README.fa.md) | **العربية** | [**Русский**](README.ru.md) | [**中文**](README.zh.md) | [**हिन्दी**](README.hi.md) | [**Changelog**](CHANGELOG.md)
 
-[![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-0078D6?style=flat-square)](https://github.com/pouyaabsalan/NetView/releases)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-0078D6?style=flat-square)](https://github.com/pouyaabsalan/NetView/releases)
 [![Size](https://img.shields.io/badge/Portable%20Size-~1.58%20MB-38BDF8?style=flat-square)](https://github.com/pouyaabsalan/NetView/releases)
 [![Telegram](https://img.shields.io/badge/Telegram-@pouyaabsalandev-26A5E4?style=flat-square)](https://t.me/pouyaabsalandev)
 
-**NetView** هو برنامج خفيف وسريع لنظام ويندوز 10 و11 لمراقبة سرعة الإنترنت لحظياً، وتحديد التطبيقات والخدمات المستهلكة للبيانات، وإدارة قائمة المراقبة (Watchlist)، وتطبيق حدود السرعة أو الحظر الفوري، ومراقبة زمن الاستجابة (Ping)، ومنع نفاد الباقة المفاجئ.
+**NetView** هو برنامج خفيف وسريع لأنظمة **ويندوز 10/11 ولينكس وماك (macOS Universal)** لمراقبة سرعة الإنترنت لحظياً، وتحديد التطبيقات والخدمات المستهلكة للبيانات، وإدارة قائمة المراقبة (Watchlist)، وتطبيق حدود السرعة أو الحظر الفوري، ومراقبة زمن الاستجابة (Ping)، ومنع نفاد الباقة المفاجئ.
 
 **المطور:** **PouyaDev** (پویا آبسالان)  
 **قناة تيليجرام:** [t.me/pouyaabsalandev](https://t.me/pouyaabsalandev)
@@ -25,6 +25,8 @@
 ---
 
 ## سجل التغييرات (V 0.0.6)
+
+- **إصدارات أصلية لنظامي لينكس وماك**: توفر التطبيق رسمياً لنظام **Linux** (`.deb` و `.tar.gz`) ونظام **macOS Universal (`arm64 + x86_64`)** بصيغتي `.dmg` و `.zip`.
 
 - **وضع سلايدر Ping بجانب الساعة**: عرض جميع عناوين Ping بالتناوب مع ترقيم واضح لكل عنوان.
 - **اختيار IP محلي أو عام**: التبديل بين عرض عنوان الشبكة المحلية أو عنوان الإنترنت العام في الشريط العلوي من الإعدادات.
